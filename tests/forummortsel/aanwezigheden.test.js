@@ -1,41 +1,100 @@
 import { describe, expect, test } from "bun:test";
 import { evalFieldExpression, loadFunctions } from "../helpers/memento.js";
 
+const SCRIPT = "forummortsel/aanwezigheden.js";
+
 describe("functions/forummortsel/aanwezigheden.js", () => {
-  test("daysBetween calculates positive, zero, and negative calendar day differences", () => {
-    const { Aanwezigheden } = loadFunctions("forummortsel/aanwezigheden.js");
+  describe("daysBetween", () => {
+    const { Aanwezigheden } = loadFunctions(SCRIPT, { withMoment: true });
 
-    expect(Aanwezigheden.daysBetween(new Date(2026, 0, 10, 23, 30), new Date(2026, 0, 11, 1, 15))).toBe(1);
-    expect(Aanwezigheden.daysBetween(new Date(2026, 0, 10, 8, 0), new Date(2026, 0, 10, 22, 0))).toBe(0);
-    expect(Aanwezigheden.daysBetween(new Date(2026, 0, 15), new Date(2026, 0, 10))).toBe(-5);
-  });
-
-  test("daysBetween returns null for missing or invalid dates", () => {
-    const { Aanwezigheden } = loadFunctions("forummortsel/aanwezigheden.js");
-
-    expect(Aanwezigheden.daysBetween(null, new Date(2026, 0, 10))).toBeNull();
-    expect(Aanwezigheden.daysBetween(new Date(2026, 0, 10), undefined)).toBeNull();
-    expect(Aanwezigheden.daysBetween("not-a-date", new Date(2026, 0, 10))).toBeNull();
-  });
-
-  test("daysUntil uses current time from moment() when referenceDate is omitted", () => {
-    const { Aanwezigheden } = loadFunctions("forummortsel/aanwezigheden.js", {
-      now: new Date(2026, 5, 10, 12, 0, 0),
+    test.each([
+      ["next calendar day across midnight", new Date(2026, 0, 10, 23, 30), new Date(2026, 0, 11, 1, 15), 1],
+      ["same calendar day at different times", new Date(2026, 0, 10, 8, 0), new Date(2026, 0, 10, 22, 0), 0],
+      ["earlier end date returns negative days", new Date(2026, 0, 15), new Date(2026, 0, 10), -5],
+      ["spans leap day", new Date(2024, 1, 28), new Date(2024, 2, 1), 2],
+      ["spans year boundary", new Date(2025, 11, 31), new Date(2026, 0, 2), 2],
+      ["spans DST spring-forward day", new Date(2026, 2, 28, 12, 0), new Date(2026, 2, 30, 12, 0), 2],
+      ["spans DST fall-back day", new Date(2026, 9, 24, 12, 0), new Date(2026, 9, 26, 12, 0), 2],
+      ["accepts ISO date strings", "2026-01-01", "2026-01-04", 3],
+      ["accepts numeric timestamps including epoch 0", 0, 86400000 * 2, 2],
+    ])("%s", (_name, startDate, endDate, expected) => {
+      expect(Aanwezigheden.daysBetween(startDate, endDate)).toBe(expected);
     });
 
-    expect(Aanwezigheden.daysUntil(new Date(2026, 5, 15))).toBe(5);
-    expect(Aanwezigheden.daysUntil(new Date(2026, 5, 10, 23, 59))).toBe(0);
-    expect(Aanwezigheden.daysUntil(new Date(2026, 5, 8))).toBe(-2);
-    expect(Aanwezigheden.daysUntil(null)).toBeNull();
+    test.each([
+      ["null startDate", null, new Date(2026, 0, 10)],
+      ["undefined endDate", new Date(2026, 0, 10), undefined],
+      ["empty string startDate", "", new Date(2026, 0, 10)],
+      ["whitespace string endDate", new Date(2026, 0, 10), "   "],
+      ["invalid string startDate", "not-a-date", new Date(2026, 0, 10)],
+      ["invalid string endDate", new Date(2026, 0, 10), "not-a-date"],
+      ["NaN timestamp", Number.NaN, new Date(2026, 0, 10)],
+      ["invalid Date instance", new Date(Number.NaN), new Date(2026, 0, 10)],
+      ["empty Link-to-Entry array", [], new Date(2026, 0, 10)],
+      ["plain object", {}, new Date(2026, 0, 10)],
+    ])("returns null for %s", (_name, startDate, endDate) => {
+      expect(Aanwezigheden.daysBetween(startDate, endDate)).toBeNull();
+    });
   });
 
-  test("works from a 1-line Memento JavaScript Field expression", () => {
-    const result = evalFieldExpression('Aanwezigheden.daysUntil(field("Datum"));', {
-      functions: ["forummortsel/aanwezigheden.js"],
-      now: new Date(2026, 5, 10, 9, 0, 0),
-      fields: { Datum: new Date(2026, 5, 14, 18, 0, 0) },
+  describe("daysUntil", () => {
+    const fixedNow = new Date(2026, 5, 10, 12, 0, 0);
+
+    test.each([
+      ["future date", new Date(2026, 5, 15), 5],
+      ["same day later time", new Date(2026, 5, 10, 23, 59), 0],
+      ["past date", new Date(2026, 5, 8), -2],
+    ])("calculates days from current time for %s", (_name, targetDate, expected) => {
+      const { Aanwezigheden } = loadFunctions(SCRIPT, { withMoment: true, now: fixedNow });
+      expect(Aanwezigheden.daysUntil(targetDate)).toBe(expected);
     });
 
-    expect(result).toBe(4);
+    test.each([
+      ["null", null],
+      ["undefined", undefined],
+      ["empty string", ""],
+      ["invalid string", "not-a-date"],
+      ["empty array", []],
+      ["plain object", {}],
+    ])("returns null for %s", (_name, targetDate) => {
+      const { Aanwezigheden } = loadFunctions(SCRIPT, { withMoment: true, now: fixedNow });
+      expect(Aanwezigheden.daysUntil(targetDate)).toBeNull();
+    });
+  });
+
+  describe("Memento JavaScript Field integration", () => {
+    const fixedNow = new Date(2026, 5, 10, 9, 0, 0);
+
+    test("evaluates 1-line daysUntil field expression", () => {
+      const result = evalFieldExpression('Aanwezigheden.daysUntil(field("Datum"));', {
+        functions: [SCRIPT],
+        withMoment: true,
+        now: fixedNow,
+        fields: { Datum: new Date(2026, 5, 14, 18, 0, 0) },
+      });
+      expect(result).toBe(4);
+    });
+
+    test("evaluates 1-line daysUntil field expression when field is unset", () => {
+      const result = evalFieldExpression('Aanwezigheden.daysUntil(field("Datum"));', {
+        functions: [SCRIPT],
+        withMoment: true,
+        now: fixedNow,
+        fields: {},
+      });
+      expect(result).toBeNull();
+    });
+
+    test("evaluates 1-line daysBetween field expression", () => {
+      const result = evalFieldExpression('Aanwezigheden.daysBetween(field("Start"), field("End"));', {
+        functions: [SCRIPT],
+        withMoment: true,
+        fields: {
+          Start: new Date(2026, 0, 1),
+          End: new Date(2026, 0, 5),
+        },
+      });
+      expect(result).toBe(4);
+    });
   });
 });
