@@ -12,6 +12,10 @@ Strict ES5 JavaScript function libraries for [Memento Database](https://mementod
 - [Memento Database Wiki](https://wiki.mementodatabase.com/)
 - [Memento Database Scripting Documentation](https://scripts.mementodatabase.com/)
 
+## Domain Documentation
+
+- [Forum Mortsel — Glossary & Business Context (NL)](docs/forummortsel/glossary.md)
+
 ## Quick Start
 
 Requires [mise](https://mise.jdx.dev/) (uses the Bun version pinned in `mise.toml`) or [Bun](https://bun.sh/) on your `PATH`:

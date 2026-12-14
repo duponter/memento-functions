@@ -1,0 +1,109 @@
+# Glossary & Business Context — Forum Mortsel
+
+## Context
+
+**Forum Mortsel** is een bordspellenclub die (typisch maandelijks) **clubavonden** organiseert. De clubbeheerdata wordt bijgehouden in **Memento Database** (groep `forummortsel`) via **5 libraries**, met telkens één bijhorend JavaScript-bestand onder `functions/forummortsel/`.
+
+---
+
+## Begrippenlijst (Glossary)
+
+| Term | Definitie |
+| --- | --- |
+| **Clubavond** | Een georganiseerde spellenavond van Forum Mortsel op een specifieke datum *(synoniem: spelavond; gebruik bij voorkeur "clubavond")*. |
+| **Bezoeker** | Een persoon die een clubavond bijwoont. In de huidige Memento-structuur wordt elke bezoeker geregistreerd in de library `Leden`. Zonder actief lidmaatschap betaalt een bezoeker het reguliere toegangstarief. |
+| **Lid** *(Memento-term)* | Benaming uit de bestaande Memento-library `Leden` (en koppelingen daarnaar) voor iedere geregistreerde bezoeker, ongeacht of deze een jaarlidmaatschap heeft. |
+| **Jaarlid** | Een bezoeker (entry in `Leden`) met een actief **Lidmaatschap** op de datum van de clubavond. Een jaarlid betaalt een verlaagde avondbijdrage en mag spellen uit de collectie uitlenen. |
+| **Eerste bezoek** | De allereerste clubavond van een persoon (nog niet eerder geregistreerd in `Leden`). Enkel het eerste bezoek is gratis. |
+| **Individueel lidmaatschap** | Een `Lidmaatschap` waaraan exact **1 persoon** uit `Leden` gekoppeld is. |
+| **Familielidmaatschap** | Een `Lidmaatschap` waaraan **meerdere personen** uit `Leden` gekoppeld zijn. Alle gekoppelde personen genieten dezelfde jaarlidvoordelen. |
+| **Doosnummer** | Identificatie van de bananendoos waarin een spel in de clubcollectie wordt opgeborgen: reguliere dozen (`1`, `2`, ..., `100`, ...), tijdelijke dozen (`T1` ... `Tx`), en archiefdozen (`A1` ... `Axx`) met spellen die mogelijk verkocht worden. |
+| **Basisspel & uitbreiding** | Een bordspel en eventuele uitbreiding(en) uit `Collectie`. Een uitbreiding kan bestaan als aparte entry in `Collectie` en/of als vermelding bij het basisspel dat ze mee bij het basisspel zit. |
+| **Uitleenperiode** | Eén clubavond-interval, wat in de praktijk overeenkomt met **1 kalendermaand**. |
+| **Avondbijdrage** | De toegangsprijs voor een clubavond (gratis bij eerste bezoek, verlaagd tarief voor een jaarlid, standaardtarief voor een bezoeker). |
+| **SEPA QR-code** | Een gepersonaliseerde QR-code voor een SEPA-overschrijving (EPC QR-code) voor het te betalen totaalbedrag van een clubavond. |
+
+---
+
+## De 5 Memento Libraries
+
+Elke Memento Library heeft exact één JavaScript-bestand onder `functions/forummortsel/` met een overeenkomstig PascalCase namespace-object:
+
+| Memento Library | Bestand | Namespace | 1 entry representeert |
+| --- | --- | --- | --- |
+| **Collectie** | `functions/forummortsel/collectie.js` | `Collectie` | 1 bordspel (of afzonderlijke uitbreiding) in de clubcollectie |
+| **Leden** | `functions/forummortsel/leden.js` | `Leden` | 1 unieke persoon die ooit een clubavond heeft bezocht |
+| **Lidmaatschappen** | `functions/forummortsel/lidmaatschappen.js` | `Lidmaatschappen` | 1 jaarlidmaatschap (individueel of familie) |
+| **Uitleningen** | `functions/forummortsel/uitleningen.js` | `Uitleningen` | 1 uitgeleend spel door 1 jaarlid |
+| **Aanwezigheden** | `functions/forummortsel/aanwezigheden.js` | `Aanwezigheden` | 1 persoon op 1 clubavond |
+
+### 1. Collectie
+- Bevat alle bordspellen en eventuele uitbreidingen uit de collectie van Forum Mortsel.
+- Gelinkt aan **BoardGameGeek (BGG)**.
+- Bevat het **doosnummer** van de opbergdoos (`1..n` regulier, `T1..Tx` tijdelijk, `A1..Axx` archief/mogelijke verkoop).
+- Uitbreidingen kunnen zowel als aparte entry in `Collectie` staan als vermeld worden bij het basisspel wanneer ze mee in dezelfde doos zitten.
+- Normaal gezien zijn er geen dubbele exemplaren van eenzelfde spel en wordt er geen uitleenstatus bijgehouden, behalve opmerkingen rond beschadiging of ontbrekende onderdelen.
+
+### 2. Leden
+- Registreert iedere bezoeker die een clubavond bijwoont (zowel bezoekers zonder lidmaatschap als jaarleden). De library heet historisch `Leden`, ook al bevat ze niet enkel jaarleden.
+- Bevat bewust een beperkte set gegevens: **naam**, **voornaam**, **e-mailadres** en **woonplaats**.
+
+### 3. Lidmaatschappen
+- Registreert jaarlidmaatschappen gekoppeld aan één of meerdere personen uit `Leden`:
+  - 1 gekoppelde persoon → **individueel lidmaatschap**
+  - Meerdere gekoppelde personen → **familielidmaatschap**
+- **Geldigheid op maandniveau (12 kalendermaanden inclusief startmaand):** een lidmaatschap dat start op een datum in maand *M* is geldig t.e.m. het einde van maand *M + 11*.
+  - *Voorbeeld:* startdatum `14 dec 2026` → geldig t.e.m. `30 nov 2027` (dec 2026 t.e.m. nov 2027 = 12 kalendermaanden).
+- **Hernieuwing:** momenteel wordt per periode een nieuwe entry aangemaakt (zodat historiek behouden blijft). Optioneel kan een aansluitende hernieuwing in de toekomst als verlenging op de bestaande entry verwerkt worden.
+
+### 4. Uitleningen
+- Enkel **jaarleden** kunnen spellen uit `Collectie` uitlenen om mee naar huis te nemen.
+- 1 entry = 1 uitgeleend spel door 1 jaarlid.
+- De uitleenprijs wordt aangerekend per spel per clubavond-interval (komt overeen met per kalendermaand).
+
+### 5. Aanwezigheden
+- 1 entry = 1 aanwezige persoon op 1 clubavond, gelogd op de **datum van de clubavond**.
+- Registreert de avondbijdrage, eventueel nieuw/hernieuwd lidmaatschap, en uitleenkosten (incl. teruggebrachte en nieuw uitgeleende spellen).
+- Berekent de **totale kostprijs** van de clubavond voor die persoon en genereert hiervoor een gepersonaliseerde **SEPA QR-code**.
+
+---
+
+## Relaties tussen Libraries
+
+```text
+Lidmaatschappen ──(1..n)──▶ Leden
+Uitleningen     ──(1)────▶ Leden
+Uitleningen     ──(1)────▶ Collectie
+Aanwezigheden   ──(1)────▶ Leden
+```
+
+- **`Uitleningen` en `Aanwezigheden` zijn niet rechtstreeks aan elkaar gelinkt.** Beide linken naar hetzelfde `Lid` in `Leden`. Het verschuldigde uitleenbedrag wordt momenteel manueel ingevuld in `Aanwezigheden`.
+- Exacte Memento-veldnamen en *Link to Entry*-richtingen worden per library vastgelegd bij de verdere uitwerking.
+
+---
+
+## Business Rules & Ontwerpprincipes
+
+1. **Datumvastheid (historische juistheid):**
+   - Of een persoon een actief jaarlid is wordt altijd geëvalueerd op de **datum van de clubavond**, niet op "vandaag". Historische aanwezigheden mogen nooit van bedrag veranderen nadat een lidmaatschap later afloopt.
+2. **Samenstelling totale kostprijs van een clubavond:**
+   De totale kostprijs per persoon op een clubavond bestaat uitsluitend uit deze 3 componenten:
+   1. **Avondbijdrage** (gratis bij eerste bezoek, jaarlidtarief of bezoekerstarief)
+   2. **Lidmaatschap** (indien die avond een nieuw of hernieuwd lidmaatschap wordt betaald)
+   3. **Uitleenkost** (verschuldigd bedrag voor uitleningen)
+3. **Eerste bezoek gratis:**
+   - Gebaseerd op of de persoon al eerder geregistreerd was in `Leden`.
+   - *Aandachtspunt voor implementatie:* zodra een nieuwe bezoeker tijdens het eerste bezoek in `Leden` is opgeslagen, moet de controle eenduidig blijven onderscheiden dat het om het eerste bezoek gaat (bv. via expliciete indicator/datum of aantal eerdere aanwezigheden).
+4. **Geen hardcoded tarieven of betaalgegevens:**
+   - Alle tarieven (avondbijdrage, lidmaatschapstarieven, uitleentarief) en SEPA-betaalgegevens (IBAN / rekeningnummer, rekeninghouder) worden altijd als **expliciete parameters** aan de JS-functies doorgegeven, nooit hardcoded in `functions/`.
+5. **Cross-library afhankelijkheden toegestaan:**
+   - Bestanden onder `functions/forummortsel/` mogen elkaars publieke namespace-functies aanroepen (bv. `Aanwezigheden` die helpers uit `Lidmaatschappen` of `Uitleningen` gebruikt).
+   - Vermeld elke afhankelijkheid altijd expliciet in de bestands-JSDoc onder `Requires:` zodat duidelijk is welke libraries in Memento samen aangevinkt moeten worden.
+
+---
+
+## Nog te detailleren bij implementatie
+
+- Exacte Memento-veldnamen en *Link to Entry*-velden per library.
+- Moment van aanrekenen bij `Uitleningen` (vooraf bij meenemen, achteraf bij terugbrengen, of combinatie) en behandeling van losse uitbreidingen bij uitlening.
+- Eventuele overstap van "nieuwe entry bij hernieuwing" naar "aansluitende verlenging" in `Lidmaatschappen` (en wat er dan gebeurt bij een wijziging in gezinssamenstelling van een familielidmaatschap).
