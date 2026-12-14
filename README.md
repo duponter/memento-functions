@@ -20,27 +20,6 @@ Requires [mise](https://mise.jdx.dev/) (uses the Bun version pinned in `mise.tom
 ./test.sh
 ```
 
-## Repository Layout
-
-```text
-functions/
-  <generic>.js                     # Generic cross-group libraries (optional)
-  <group>/
-    <library>.js                   # One file per Memento Library, exposing a global namespace object
-  forummortsel/
-    aanwezigheden.js               # Placeholder library exposing `Aanwezigheden`
-tests/
-  helpers/
-    memento.js                     # Isolated VM sandbox (opt-in `moment`, deterministic clock, mock `field()`)
-  memento-compat.test.js           # Enforces strict ES5, namespace, and Memento/Rhino compatibility rules
-  forummortsel/
-    aanwezigheden.test.js
-vendor/
-  moment.min.js                    # Vendored Moment.js for local sandbox testing
-mise.toml                          # Pinned Bun version
-test.sh                            # Runs Bun tests via mise or PATH
-```
-
 ## Using in Memento Database
 
 ### 1. Import libraries from GitHub

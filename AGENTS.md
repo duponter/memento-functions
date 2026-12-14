@@ -53,5 +53,5 @@ Every file under `functions/` **must**:
 
 ## Git
 
-- Run `./test.sh` before committing.
+- Automatically commit changes on the active non-protected branch after `./test.sh` passes.
 - When unable to run `git commit` yourself, always provide a proposed commit message in a fenced code block.
