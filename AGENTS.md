@@ -44,3 +44,8 @@ Every file under `functions/` **must**:
 - Load function files with `loadFunctions(...)` (and optionally verify 1-line field calls with `evalFieldExpression(...)`) from `tests/helpers/memento.js`. Never import `functions/**/*.js` directly with ES `import`.
 - For methods that call `moment()` with no arguments, always pass a deterministic `now` value to `loadFunctions` / `evalFieldExpression`.
 - Keep `tests/memento-compat.test.js` passing for all files under `functions/`.
+
+## Git
+
+- Run `./test.sh` before committing.
+- When unable to run `git commit` yourself, always provide a proposed commit message in a fenced code block.
