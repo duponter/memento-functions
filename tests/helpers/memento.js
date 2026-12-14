@@ -3,14 +3,13 @@ import { isAbsolute, resolve } from "node:path";
 import vm from "node:vm";
 
 export const REPO_ROOT = resolve(import.meta.dir, "../..");
-export const SHARED_DIR = resolve(REPO_ROOT, "functions/shared");
-export const FIELDS_DIR = resolve(REPO_ROOT, "functions/fields");
+export const FUNCTIONS_DIR = resolve(REPO_ROOT, "functions");
 
 const MOMENT_PATH = resolve(REPO_ROOT, "vendor/moment.min.js");
 const momentSource = readFileSync(MOMENT_PATH, "utf8");
 
-function resolveScriptPath(baseDir, scriptPath) {
-  return isAbsolute(scriptPath) ? scriptPath : resolve(baseDir, scriptPath);
+function resolveFunctionPath(scriptPath) {
+  return isAbsolute(scriptPath) ? scriptPath : resolve(FUNCTIONS_DIR, scriptPath);
 }
 
 /**
@@ -30,7 +29,7 @@ export function createLinkedEntry(fields = {}) {
  * Creates an isolated VM context approximating Memento's JavaScript sandbox.
  * Node/Bun globals (require, process, Bun, fetch, console, etc.) are intentionally absent.
  */
-export function createMementoContext({ withMoment = true, now, fields, shared = [] } = {}) {
+export function createMementoContext({ withMoment = true, now, fields, functions = [] } = {}) {
   const sandbox = {
     console: undefined,
   };
@@ -54,9 +53,9 @@ export function createMementoContext({ withMoment = true, now, fields, shared = 
     }
   }
 
-  const sharedList = Array.isArray(shared) ? shared : [shared];
-  for (const script of sharedList) {
-    const fullPath = resolveScriptPath(SHARED_DIR, script);
+  const fileList = Array.isArray(functions) ? functions : [functions];
+  for (const script of fileList) {
+    const fullPath = resolveFunctionPath(script);
     const source = readFileSync(fullPath, "utf8");
     vm.runInContext(source, ctx, { filename: fullPath });
   }
@@ -65,27 +64,26 @@ export function createMementoContext({ withMoment = true, now, fields, shared = 
 }
 
 /**
- * Loads one or more shared Memento helper files into a clean sandbox without `field()`.
+ * Loads one or more Memento function library files into a clean sandbox without `field()`.
  *
- * @param {string|string[]} files - File name(s) relative to functions/shared/
+ * @param {string|string[]} files - File path(s) relative to functions/
  * @param {{ withMoment?: boolean, now?: Date|string|number }} [options]
  */
-export function loadShared(files, options = {}) {
+export function loadFunctions(files, options = {}) {
   return createMementoContext({
     ...options,
-    shared: Array.isArray(files) ? files : [files],
+    functions: Array.isArray(files) ? files : [files],
   });
 }
 
 /**
- * Executes a Memento JavaScript Field script and returns the value of its last evaluated expression.
+ * Evaluates a Memento JavaScript Field expression (e.g. `Aanwezigheden.daysUntil(field("Datum"))`)
+ * and returns the value of the last evaluated expression.
  *
- * @param {string} fieldFile - File name relative to functions/fields/
- * @param {{ fields?: Record<string, unknown>, shared?: string|string[], withMoment?: boolean, now?: Date|string|number }} [options]
+ * @param {string} expression
+ * @param {{ functions?: string|string[], fields?: Record<string, unknown>, withMoment?: boolean, now?: Date|string|number }} [options]
  */
-export function runField(fieldFile, { fields = {}, shared = [], withMoment = true, now } = {}) {
-  const ctx = createMementoContext({ withMoment, now, fields, shared });
-  const fullPath = resolveScriptPath(FIELDS_DIR, fieldFile);
-  const source = readFileSync(fullPath, "utf8");
-  return vm.runInContext(source, ctx, { filename: fullPath });
+export function evalFieldExpression(expression, { functions = [], fields = {}, withMoment = true, now } = {}) {
+  const ctx = createMementoContext({ withMoment, now, fields, functions });
+  return vm.runInContext(expression, ctx, { filename: "<memento-field>" });
 }
