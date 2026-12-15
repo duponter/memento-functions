@@ -12,7 +12,7 @@ Repository guidelines for authoring and testing JavaScript libraries for **Memen
 - `functions/` — Memento-importable `.js` libraries (imported directly from a **public** GitHub repo via `Add JavaScript libraries → Repositories`, non-recursive per folder). Keep this tree strictly limited to Memento-ready `.js` files (no tests, configs, or docs):
   - `functions/<name>.js` — Generic, cross-group utility libraries.
   - `functions/<group>/<library>.js` — Library-specific functions grouped by Memento Group, one file per Memento Library (e.g., `functions/forummortsel/aanwezigheden.js`).
-- `docs/` — Domain glossaries and business context per Memento Group (e.g., `docs/forummortsel/glossary.md`).
+- `docs/` — Domain glossaries, business context, and feature specs per Memento Group (e.g., `docs/forummortsel/glossary.md`, `docs/forummortsel/aanwezigheid-wizard.md`).
 - `tests/` — Unit tests mirroring `functions/` (`tests/<name>.test.js`, `tests/<group>/<library>.test.js`), executed inside an isolated sandbox (`tests/helpers/memento.js`).
 - `vendor/moment.min.js` — Vendored Moment.js for local testing of libraries that require Memento's built-in `moment.min.js`.
 

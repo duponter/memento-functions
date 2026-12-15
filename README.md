@@ -15,6 +15,7 @@ Strict ES5 JavaScript function libraries for [Memento Database](https://mementod
 ## Domain Documentation
 
 - [Forum Mortsel — Glossary & Business Context (NL)](docs/forummortsel/glossary.md)
+- [Forum Mortsel — Aanwezigheid Wizard Spec (NL)](docs/forummortsel/aanwezigheid-wizard.md)
 
 ## Quick Start
 
