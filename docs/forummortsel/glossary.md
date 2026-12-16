@@ -96,7 +96,7 @@ Aanwezigheden   ──(1)────▶ Leden
    - *Aandachtspunt voor implementatie:* zodra een nieuwe bezoeker tijdens het eerste bezoek in `Leden` is opgeslagen, moet de controle eenduidig blijven onderscheiden dat het om het eerste bezoek gaat (bv. via expliciete indicator/datum of aantal eerdere aanwezigheden).
 4. **Geen hardcoded tarieven of betaalgegevens:**
    - Alle tarieven (avondbijdrage, lidmaatschapstarieven, uitleentarief) en SEPA-betaalgegevens (IBAN / rekeningnummer, rekeninghouder, optionele BIC) worden altijd als **expliciete plain parameterobjecten** aan de JS-functies doorgegeven, nooit hardcoded in `functions/`:
-     - `tarieven`: `{ jaarlid, bezoeker, individueel, familie, uitleningPerMaand }`
+     - `tarieven`: `{ nieuw, jaarlid, bezoeker, individueel, familie, uitlening }`
      - `rekening`: `{ iban, houder, bic }`
    - *Fasering:* in Fase 1 (integratie bestaande functies) worden deze objecten inline meegegeven vanuit Memento JavaScript Fields; in Fase 2 worden ze centraal gelezen uit een aparte `Instellingen`-library (zie [`docs/forummortsel/instellingen-library.md`](instellingen-library.md)).
 5. **Cross-library afhankelijkheden toegestaan:**
