@@ -1,0 +1,89 @@
+# Aanwezigheden — Memento Configuratie & Triggers
+
+> **Domain Context:** Zie [`docs/forummortsel/glossary.md`](glossary.md).
+> **Library:** [`functions/forummortsel/aanwezigheden.js`](../../functions/forummortsel/aanwezigheden.js) (`Requires: none` — `moment.min.js` is niet nodig).
+> **Fase 2 (Instellingen):** Zie [`docs/forummortsel/instellingen-library.md`](instellingen-library.md) om `tarieven` en `rekening` later centraal uit `Instellingen` te lezen.
+
+---
+
+## 1. Vereiste Memento-instellingen
+
+In de library **`Aanwezigheden`** (onder **Scripts**):
+
+1. **JavaScript Libraries → Repositories:**
+   - Voeg `github.com/duponter/memento-functions/functions/forummortsel` toe en selecteer **`aanwezigheden.js`**.
+   - `moment.min.js` hoeft **niet** aangevinkt te worden.
+2. **Permissions → Library Access:**
+   - Geef leestoegang tot **`Uitleningen`** (voor `libByName("Uitleningen").entries()`).
+
+---
+
+## 2. Trigger: OnCreate / OnUpdate
+
+Vervang `<Naam rekeninghouder>` en `<BE IBAN>` in Memento door de echte rekeninggegevens (committeer deze nooit in de publieke GitHub-repo).
+
+### Direct in Trigger (`OnCreate` / `OnUpdate`)
+
+```js
+var tarieven = { nieuw: 0, jaarlid: 0, bezoeker: 2, individueel: 12, familie: 18, uitlening: 1 };
+var rekening = { houder: "<Naam rekeninghouder>", iban: "<BE IBAN>", bic: "" };
+var fields = Aanwezigheden.calculateReadOnlyFields(
+  entry(),
+  libByName("Uitleningen").entries(),
+  tarieven,
+  rekening
+);
+
+entry().set("Bijdrage", fields.bijdrage);
+entry().set("Uitleningen", fields.uitleningen);
+entry().set("Totaal", fields.totaal);
+entry().set("Betaling", fields.betaling);
+entry().set("Uitgeleende spellen", fields.uitgeleendeSpellen);
+```
+
+### Aanbevolen: via Shared Script (geen duplicatie tussen OnCreate en OnUpdate)
+
+Voeg onderstaande functie éénmaal toe als **Shared Script** op `Aanwezigheden`:
+
+```js
+function updateAanwezigheidFields() {
+  var tarieven = { nieuw: 0, jaarlid: 0, bezoeker: 2, individueel: 12, familie: 18, uitlening: 1 };
+  var rekening = { houder: "<Naam rekeninghouder>", iban: "<BE IBAN>", bic: "" };
+  var fields = Aanwezigheden.calculateReadOnlyFields(
+    entry(),
+    libByName("Uitleningen").entries(),
+    tarieven,
+    rekening
+  );
+
+  entry().set("Bijdrage", fields.bijdrage);
+  entry().set("Uitleningen", fields.uitleningen);
+  entry().set("Totaal", fields.totaal);
+  entry().set("Betaling", fields.betaling);
+  entry().set("Uitgeleende spellen", fields.uitgeleendeSpellen);
+}
+```
+
+Roep daarna in zowel de **OnCreate**- als de **OnUpdate**-trigger enkel dit aan:
+
+```js
+updateAanwezigheidFields();
+```
+
+---
+
+## 3. Gebruikte Memento-velden
+
+| Library | Veldnaam | Gebruik |
+| --- | --- | --- |
+| `Aanwezigheden` | `Datum` | Clubavonddatum (referentiedatum voor historische juistheid) |
+| `Aanwezigheden` | `Lid` | Link to Entry → `Leden` |
+| `Aanwezigheden` | `Hoedanigheid` | Keuzelijst: `Nieuw jaarlid`, `Nieuw jaarlid - familie`, `Eénmalig`, `Eerste deelname`, `Jaarlid` |
+| `Aanwezigheden` | `Uitleningen` | Gelezen en genormaliseerd (`0` voor niet-leden) |
+| `Aanwezigheden` | `Bijdrage` | Berekend (read-only) |
+| `Aanwezigheden` | `Totaal` | Berekend: `Bijdrage + Uitleningen` (read-only) |
+| `Aanwezigheden` | `Betaling` | Berekend: EPC069-12 SEPA QR-payload (read-only) |
+| `Aanwezigheden` | `Uitgeleende spellen` | Berekend overzicht of `""` wanneer geen actieve/teruggebrachte uitleningen (read-only) |
+| `Leden` | `Voornaam`, `Naam` | Naam voor SEPA-mededeling en fallback-matching |
+| `Uitleningen` | `Jaarlid`, `Spel`, `Uit`, `In` | Link to Entry (`Leden`, `Collectie`) en uitleen-/terugbrengdatum |
+| `Collectie` | `Title` | Speltitel in het overzicht |
