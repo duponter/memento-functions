@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { evalFieldExpression, loadFunctions } from "../helpers/memento.js";
 
 const SCRIPT = "forummortsel/aanwezigheden.js";
+const FIXED_NOW = new Date(2026, 5, 10, 20, 0, 0);
+const CLUBAVOND = new Date(2026, 3, 17, 20, 0, 0);
 
 const DEFAULT_TARIEVEN = {
   nieuw: 0,
@@ -22,13 +24,11 @@ function mockEntry(initialFields = {}, id = undefined) {
   const store = { ...initialFields };
   const entry = {
     field(name) {
-      return Object.prototype.hasOwnProperty.call(store, name) ? store[name] : null;
-    },
-    set(name, value) {
-      store[name] = value;
-    },
-    _values() {
-      return { ...store };
+      if (!Object.prototype.hasOwnProperty.call(store, name)) {
+        return null;
+      }
+      const value = store[name];
+      return value === undefined ? null : value;
     },
   };
   if (id !== undefined) {
@@ -37,448 +37,422 @@ function mockEntry(initialFields = {}, id = undefined) {
   return entry;
 }
 
+function makeLid(voornaam, naam, id = undefined) {
+  return mockEntry({ Voornaam: voornaam, Naam: naam }, id);
+}
+
+function makeLoan({ lid, title, uit, returned = null }) {
+  return mockEntry({
+    Jaarlid: lid ? [lid] : [],
+    Spel: title !== undefined ? [mockEntry({ Title: title })] : [],
+    Uit: uit,
+    In: returned,
+  });
+}
+
+function expectedQr({ amount, message = "", houder = "Forum Mortsel vzw", iban = "BE68539007547034", bic = "" }) {
+  const lines = ["BCD", "002", "1", "SCT", bic, houder, iban, amount];
+  if (message) {
+    lines.push("", "", message);
+  }
+  return lines.join("\n");
+}
+
 describe("functions/forummortsel/aanwezigheden.js", () => {
-  const { Aanwezigheden } = loadFunctions(SCRIPT);
+  const { Aanwezigheden } = loadFunctions(SCRIPT, { now: FIXED_NOW });
 
   describe("bijdrageForHoedanigheid", () => {
     test.each([
-      ["Nieuw jaarlid", DEFAULT_TARIEVEN, { bedrag: 12, label: "Jaarlid" }],
-      ["Nieuw jaarlid - familie", DEFAULT_TARIEVEN, { bedrag: 18, label: "Jaarlid familie" }],
-      ["Eénmalig", DEFAULT_TARIEVEN, { bedrag: 2, label: "Clubavond" }],
-      ["Eerste deelname", DEFAULT_TARIEVEN, { bedrag: 0, label: "" }],
-      ["Jaarlid (0 fee)", DEFAULT_TARIEVEN, { bedrag: 0, label: "" }],
-    ])("%s", (hoedanigheid, tarieven, expected) => {
-      const input = hoedanigheid.startsWith("Jaarlid") ? "Jaarlid" : hoedanigheid;
-      expect(Aanwezigheden.bijdrageForHoedanigheid(input, tarieven)).toEqual(expected);
-    });
-
-    test("applies non-zero jaarlid and nieuw rates with distinct labels", () => {
-      const customTarieven = { ...DEFAULT_TARIEVEN, jaarlid: 2, nieuw: 1.5 };
-      expect(Aanwezigheden.bijdrageForHoedanigheid("Jaarlid", customTarieven)).toEqual({
-        bedrag: 2,
-        label: "Clubavond jaarlid",
-      });
-      expect(Aanwezigheden.bijdrageForHoedanigheid("Eerste deelname", customTarieven)).toEqual({
-        bedrag: 1.5,
-        label: "Eerste clubavond",
-      });
-    });
-
-    test("omits label when configured fee is 0", () => {
-      const freeTarieven = { ...DEFAULT_TARIEVEN, individueel: 0 };
-      expect(Aanwezigheden.bijdrageForHoedanigheid("Nieuw jaarlid", freeTarieven)).toEqual({
-        bedrag: 0,
-        label: "",
-      });
-    });
-
-    test.each([
-      ["unknown value", "Onbekend", DEFAULT_TARIEVEN],
-      ["null hoedanigheid", null, DEFAULT_TARIEVEN],
-      ["empty string", "", DEFAULT_TARIEVEN],
-      ["null tarieven", "Nieuw jaarlid", null],
-      ["negative fee in tarieven", "Eénmalig", { bezoeker: -5 }],
-    ])("returns zero bijdrage for %s", (_name, hoedanigheid, tarieven) => {
-      expect(Aanwezigheden.bijdrageForHoedanigheid(hoedanigheid, tarieven)).toEqual({
-        bedrag: 0,
-        label: "",
-      });
-    });
-  });
-
-  describe("isUitleningToegestaan", () => {
-    test.each([
-      ["Nieuw jaarlid", true],
-      ["Nieuw jaarlid - familie", true],
-      ["Jaarlid", true],
-      ["Eénmalig", false],
-      ["Eerste deelname", false],
-      [null, true],
-      ["", true],
-    ])("returns %s -> %s", (hoedanigheid, expected) => {
-      expect(Aanwezigheden.isUitleningToegestaan(hoedanigheid)).toBe(expected);
+      ["Nieuw jaarlid", "Nieuw jaarlid", DEFAULT_TARIEVEN, { bedrag: 12, label: "Jaarlid" }],
+      ["Nieuw jaarlid - familie", "Nieuw jaarlid - familie", DEFAULT_TARIEVEN, { bedrag: 18, label: "Jaarlid familie" }],
+      ["Eénmalig", "Eénmalig", DEFAULT_TARIEVEN, { bedrag: 2, label: "Clubavond" }],
+      ["Eerste deelname (0 fee)", "Eerste deelname", DEFAULT_TARIEVEN, { bedrag: 0, label: "" }],
+      ["Jaarlid (0 fee)", "Jaarlid", DEFAULT_TARIEVEN, { bedrag: 0, label: "" }],
+      ["Jaarlid (non-zero fee)", "Jaarlid", { ...DEFAULT_TARIEVEN, jaarlid: 2 }, { bedrag: 2, label: "Clubavond jaarlid" }],
+      ["Eerste deelname (non-zero fee)", "Eerste deelname", { ...DEFAULT_TARIEVEN, nieuw: 1.5 }, { bedrag: 1.5, label: "Eerste clubavond" }],
+      ["configured fee 0 omits label", "Nieuw jaarlid", { ...DEFAULT_TARIEVEN, individueel: 0 }, { bedrag: 0, label: "" }],
+      ["comma decimal rate", "Eénmalig", { ...DEFAULT_TARIEVEN, bezoeker: "2,50" }, { bedrag: 2.5, label: "Clubavond" }],
+      ["unknown value", "Onbekend", DEFAULT_TARIEVEN, { bedrag: 0, label: "" }],
+      ["null hoedanigheid", null, DEFAULT_TARIEVEN, { bedrag: 0, label: "" }],
+      ["empty string", "", DEFAULT_TARIEVEN, { bedrag: 0, label: "" }],
+      ["null tarieven", "Nieuw jaarlid", null, { bedrag: 0, label: "" }],
+      ["negative fee", "Eénmalig", { bezoeker: -5 }, { bedrag: 0, label: "" }],
+    ])("%s", (_name, hoedanigheid, tarieven, expected) => {
+      expect(Aanwezigheden.bijdrageForHoedanigheid(hoedanigheid, tarieven)).toEqual(expected);
     });
   });
 
   describe("normalizeUitleningenBedrag", () => {
-    test("keeps valid positive loan amounts for allowed hoedanigheid", () => {
-      expect(Aanwezigheden.normalizeUitleningenBedrag("Jaarlid", 3)).toBe(3);
-      expect(Aanwezigheden.normalizeUitleningenBedrag("Nieuw jaarlid", "2.5")).toBe(2.5);
-      expect(Aanwezigheden.normalizeUitleningenBedrag("Jaarlid", 1.236)).toBe(1.24);
-    });
-
-    test("forces 0 for Eénmalig and Eerste deelname", () => {
-      expect(Aanwezigheden.normalizeUitleningenBedrag("Eénmalig", 5)).toBe(0);
-      expect(Aanwezigheden.normalizeUitleningenBedrag("Eerste deelname", 3)).toBe(0);
-    });
-
     test.each([
-      ["null", null],
-      ["undefined", undefined],
-      ["empty string", ""],
-      ["whitespace", "   "],
-      ["negative number", -4],
-      ["NaN", Number.NaN],
-      ["non-numeric string", "abc"],
-      ["boolean", true],
-      ["array", [3]],
-      ["plain object", {}],
-    ])("coerces %s to 0", (_name, rawValue) => {
-      expect(Aanwezigheden.normalizeUitleningenBedrag("Jaarlid", rawValue)).toBe(0);
-    });
-  });
-
-  describe("buildTransferMessage", () => {
-    test.each([
-      ["label only", "Jan", "Peeters", "Jaarlid", 0, "Forum Mortsel Jaarlid Jan Peeters"],
-      ["family label + loans", "Jan", "Peeters", "Jaarlid familie", 2, "Forum Mortsel Jaarlid familie en Uitleningen Jan Peeters"],
-      ["loans only", "Jan", "Peeters", "", 3, "Forum Mortsel Uitleningen Jan Peeters"],
-      ["clubavond only", "Jan", "Peeters", "Clubavond", 0, "Forum Mortsel Clubavond Jan Peeters"],
-      ["neither label nor loans", "Jan", "Peeters", "", 0, "Forum Mortsel Jan Peeters"],
-      ["missing voornaam", null, "Peeters", "Clubavond", 0, "Forum Mortsel Clubavond Peeters"],
-      ["missing both names", "", null, "Uitlening", 0, "Forum Mortsel Uitlening"],
-      ["sanitizes newlines and whitespace", " Jan\n", " Peeters\r\n", "Clubavond", 0, "Forum Mortsel Clubavond Jan Peeters"],
-    ])("%s", (_name, voornaam, naam, label, uitleningen, expected) => {
-      expect(Aanwezigheden.buildTransferMessage(voornaam, naam, label, uitleningen)).toBe(expected);
+      ["Jaarlid integer", "Jaarlid", 3, 3],
+      ["Nieuw jaarlid dot-decimal string", "Nieuw jaarlid", " 2.5 ", 2.5],
+      ["Nieuw jaarlid - familie comma-decimal string", "Nieuw jaarlid - familie", "2,50", 2.5],
+      ["rounds to 2 decimals", "Jaarlid", 1.236, 1.24],
+      ["zero string", "Jaarlid", "0", 0],
+      ["forces 0 for Eénmalig", "Eénmalig", 5, 0],
+      ["forces 0 for Eerste deelname", "Eerste deelname", 3, 0],
+      ["forces 0 for null hoedanigheid (allowlist)", null, 4, 0],
+      ["forces 0 for empty hoedanigheid (allowlist)", "", 4, 0],
+      ["forces 0 for typo hoedanigheid (allowlist)", "Eenmalig", 4, 0],
+      ["coerces null to 0", "Jaarlid", null, 0],
+      ["coerces undefined to 0", "Jaarlid", undefined, 0],
+      ["coerces empty string to 0", "Jaarlid", "", 0],
+      ["coerces whitespace to 0", "Jaarlid", "   ", 0],
+      ["coerces negative number to 0", "Jaarlid", -4, 0],
+      ["coerces NaN to 0", "Jaarlid", Number.NaN, 0],
+      ["coerces Infinity to 0", "Jaarlid", Number.POSITIVE_INFINITY, 0],
+      ["coerces non-numeric string to 0", "Jaarlid", "abc", 0],
+      ["coerces boolean to 0", "Jaarlid", true, 0],
+      ["coerces array to 0", "Jaarlid", [3], 0],
+      ["coerces object to 0", "Jaarlid", {}, 0],
+    ])("%s", (_name, hoedanigheid, rawValue, expected) => {
+      expect(Aanwezigheden.normalizeUitleningenBedrag(hoedanigheid, rawValue)).toBe(expected);
     });
   });
 
   describe("createTransferQR", () => {
-    test("creates valid 12-line EPC069-12 payload with normalized IBAN", () => {
-      const qr = Aanwezigheden.createTransferQR(12, "Forum Mortsel Jaarlid Jan Peeters", DEFAULT_REKENING);
-      expect(qr).toBe(
-        [
-          "BCD",
-          "002",
-          "1",
-          "SCT",
-          "",
-          "Forum Mortsel vzw",
-          "BE68539007547034",
-          "EUR12",
-          "",
-          "",
-          "Forum Mortsel Jaarlid Jan Peeters",
-          "",
-        ].join("\n")
+    test("creates EPC069-12 payload with normalized IBAN and no trailing newline", () => {
+      expect(
+        Aanwezigheden.createTransferQR(12, "Forum Mortsel Jaarlid Jan Peeters", DEFAULT_REKENING)
+      ).toBe(
+        expectedQr({
+          amount: "EUR12",
+          message: "Forum Mortsel Jaarlid Jan Peeters",
+        })
       );
     });
 
-    test("includes normalized BIC and formats fractional euro amounts to 2 decimals", () => {
+    test("omits trailing empty optional lines when message is empty", () => {
+      expect(Aanwezigheden.createTransferQR(5, "", DEFAULT_REKENING)).toBe(
+        expectedQr({ amount: "EUR5" })
+      );
+    });
+
+    test("normalizes BIC, formats fractional euros to 2 decimals, and collapses newlines", () => {
       const rekeningWithBic = {
-        houder: "Forum Mortsel",
+        houder: "Forum\nMortsel",
         iban: "be68 5390 0754 7034",
         bic: " bbrube bb ",
       };
-      const qr = Aanwezigheden.createTransferQR(0.1 + 0.2 + 2, "Test\nLine", rekeningWithBic);
-      const lines = qr.split("\n");
-      expect(lines[4]).toBe("BBRUBEBB");
-      expect(lines[6]).toBe("BE68539007547034");
-      expect(lines[7]).toBe("EUR2.30");
-      expect(lines[10]).toBe("Test Line");
+      expect(Aanwezigheden.createTransferQR(0.1 + 0.2 + 2, "Test\nLine", rekeningWithBic)).toBe(
+        expectedQr({
+          amount: "EUR2.30",
+          message: "Test Line",
+          houder: "Forum Mortsel",
+          bic: "BBRUBEBB",
+        })
+      );
+    });
+
+    test("rounds 1.999 to EUR2 and truncates houder (70) and message (140) to EPC069-12 limits", () => {
+      const longHouder = "H".repeat(90);
+      const longMessage = "M".repeat(160);
+      expect(
+        Aanwezigheden.createTransferQR(1.999, longMessage, { houder: longHouder, iban: "BE68539007547034" })
+      ).toBe(
+        expectedQr({
+          amount: "EUR2",
+          houder: "H".repeat(70),
+          message: "M".repeat(140),
+        })
+      );
     });
 
     test.each([
-      ["zero amount", 0, "Msg", DEFAULT_REKENING],
-      ["negative amount", -10, "Msg", DEFAULT_REKENING],
-      ["null amount", null, "Msg", DEFAULT_REKENING],
-      ["missing rekening", 10, "Msg", null],
-      ["missing houder", 10, "Msg", { iban: "BE68539007547034" }],
-      ["missing iban", 10, "Msg", { houder: "Forum Mortsel" }],
-    ])("returns empty string for %s", (_name, amount, message, rekening) => {
-      expect(Aanwezigheden.createTransferQR(amount, message, rekening)).toBe("");
+      ["zero amount", 0, DEFAULT_REKENING],
+      ["sub-cent positive amount rounding to 0", 0.004, DEFAULT_REKENING],
+      ["negative amount", -10, DEFAULT_REKENING],
+      ["amount exceeding EPC max", 1000000000, DEFAULT_REKENING],
+      ["null amount", null, DEFAULT_REKENING],
+      ["missing rekening", 10, null],
+      ["missing houder", 10, { iban: "BE68539007547034" }],
+      ["whitespace-only houder", 10, { houder: "   ", iban: "BE68539007547034" }],
+      ["missing iban", 10, { houder: "Forum Mortsel" }],
+      ["whitespace-only iban", 10, { houder: "Forum Mortsel", iban: "   " }],
+    ])("returns empty string for %s", (_name, amount, rekening) => {
+      expect(Aanwezigheden.createTransferQR(amount, "Msg", rekening)).toBe("");
     });
   });
 
   describe("createBetalingQR", () => {
-    test("combines bijdrage and uitleningen into QR payload", () => {
-      const qr = Aanwezigheden.createBetalingQR(
+    test.each([
+      [
+        "Nieuw jaarlid + uitleningen",
         "Jan",
         "Peeters",
         "Nieuw jaarlid",
         3,
         DEFAULT_TARIEVEN,
-        DEFAULT_REKENING
-      );
-      const lines = qr.split("\n");
-      expect(lines[7]).toBe("EUR15");
-      expect(lines[10]).toBe("Forum Mortsel Jaarlid en Uitleningen Jan Peeters");
-    });
-
-    test("ignores uitleningen when hoedanigheid is Eénmalig", () => {
-      const qr = Aanwezigheden.createBetalingQR(
+        expectedQr({ amount: "EUR15", message: "Forum Mortsel Jaarlid en Uitleningen Jan Peeters" }),
+      ],
+      [
+        "Nieuw jaarlid - familie only",
+        "Jan",
+        "Peeters",
+        "Nieuw jaarlid - familie",
+        0,
+        DEFAULT_TARIEVEN,
+        expectedQr({ amount: "EUR18", message: "Forum Mortsel Jaarlid familie Jan Peeters" }),
+      ],
+      [
+        "Jaarlid with loans only (0 evening fee)",
+        "Jan",
+        "Peeters",
+        "Jaarlid",
+        3,
+        DEFAULT_TARIEVEN,
+        expectedQr({ amount: "EUR3", message: "Forum Mortsel Uitleningen Jan Peeters" }),
+      ],
+      [
+        "Jaarlid with non-zero evening fee + loans",
+        "Jan",
+        "Peeters",
+        "Jaarlid",
+        1,
+        { ...DEFAULT_TARIEVEN, jaarlid: 2 },
+        expectedQr({ amount: "EUR3", message: "Forum Mortsel Clubavond jaarlid en Uitleningen Jan Peeters" }),
+      ],
+      [
+        "Eénmalig ignores uitleningen",
         "An",
         "De Vries",
         "Eénmalig",
         5,
         DEFAULT_TARIEVEN,
-        DEFAULT_REKENING
-      );
-      const lines = qr.split("\n");
-      expect(lines[7]).toBe("EUR2");
-      expect(lines[10]).toBe("Forum Mortsel Clubavond An De Vries");
-    });
-
-    test("returns empty string when total is 0", () => {
-      expect(
-        Aanwezigheden.createBetalingQR("An", "De Vries", "Eerste deelname", 4, DEFAULT_TARIEVEN, DEFAULT_REKENING)
-      ).toBe("");
-      expect(
-        Aanwezigheden.createBetalingQR("Jan", "Peeters", "Jaarlid", 0, DEFAULT_TARIEVEN, DEFAULT_REKENING)
-      ).toBe("");
-    });
-
-    test("charges jaarlid evening fee when tarieven.jaarlid > 0", () => {
-      const customTarieven = { ...DEFAULT_TARIEVEN, jaarlid: 2 };
-      const qr = Aanwezigheden.createBetalingQR(
+        expectedQr({ amount: "EUR2", message: "Forum Mortsel Clubavond An De Vries" }),
+      ],
+      [
+        "sub-cent uitleningen does not add Uitleningen to message",
+        "Jan",
+        "Peeters",
+        "Nieuw jaarlid",
+        0.001,
+        DEFAULT_TARIEVEN,
+        expectedQr({ amount: "EUR12", message: "Forum Mortsel Jaarlid Jan Peeters" }),
+      ],
+      [
+        "missing voornaam omits extra space",
+        null,
+        "Peeters",
+        "Eénmalig",
+        0,
+        DEFAULT_TARIEVEN,
+        expectedQr({ amount: "EUR2", message: "Forum Mortsel Clubavond Peeters" }),
+      ],
+      [
+        "Eerste deelname with 0 fee returns empty string",
+        "An",
+        "De Vries",
+        "Eerste deelname",
+        4,
+        DEFAULT_TARIEVEN,
+        "",
+      ],
+      [
+        "Jaarlid with 0 total returns empty string",
         "Jan",
         "Peeters",
         "Jaarlid",
-        1,
-        customTarieven,
-        DEFAULT_REKENING
-      );
-      const lines = qr.split("\n");
-      expect(lines[7]).toBe("EUR3");
-      expect(lines[10]).toBe("Forum Mortsel Clubavond jaarlid en Uitleningen Jan Peeters");
+        0,
+        DEFAULT_TARIEVEN,
+        "",
+      ],
+    ])("%s", (_name, voornaam, naam, hoedanigheid, uitleningen, tarieven, expected) => {
+      expect(
+        Aanwezigheden.createBetalingQR(voornaam, naam, hoedanigheid, uitleningen, tarieven, DEFAULT_REKENING)
+      ).toBe(expected);
     });
-  });
 
-  describe("isSameDay", () => {
-    test.each([
-      ["same day different times", new Date(2026, 3, 15, 9, 0), new Date(2026, 3, 15, 22, 30), true],
-      ["Date and matching ISO date string", new Date(2026, 3, 15, 19, 0), "2026-04-15", true],
-      ["different days", new Date(2026, 3, 15), new Date(2026, 3, 16), false],
-      ["different months", new Date(2026, 3, 15), new Date(2026, 4, 15), false],
-      ["different years", new Date(2025, 3, 15), new Date(2026, 3, 15), false],
-      ["null second date (must not match)", new Date(2026, 3, 15), null, false],
-      ["null first date", null, new Date(2026, 3, 15), false],
-      ["invalid ISO calendar date", "2026-02-30", new Date(2026, 2, 2), false],
-      ["empty string", "", new Date(2026, 3, 15), false],
-    ])("%s", (_name, dateA, dateB, expected) => {
-      expect(Aanwezigheden.isSameDay(dateA, dateB)).toBe(expected);
+    test("returns empty string when rekening is incomplete", () => {
+      expect(Aanwezigheden.createBetalingQR("Jan", "Peeters", "Nieuw jaarlid", 0, DEFAULT_TARIEVEN, null)).toBe("");
     });
   });
 
   describe("calculatePeriode", () => {
-    const fixedNow = new Date(2026, 5, 15, 20, 0, 0);
-
     test.each([
       ["same month returns 0", new Date(2026, 3, 5), new Date(2026, 3, 25), null, 0],
       ["multi-month same year", new Date(2026, 0, 15), new Date(2026, 3, 10), null, 3],
       ["across year boundary", new Date(2025, 10, 20), new Date(2026, 1, 10), null, 3],
       ["dateIn before dateUit clamped to 0", new Date(2026, 5, 10), new Date(2026, 3, 10), null, 0],
       ["open loan uses explicit referenceDate", new Date(2026, 1, 14), null, new Date(2026, 3, 18), 2],
+      ["open loan falls back to fixed clock when referenceDate omitted", new Date(2026, 2, 10), null, undefined, 3],
       ["accepts ISO date strings", "2025-12-12", "2026-03-14", null, 3],
+      ["accepts numeric timestamps", new Date(2026, 0, 10).getTime(), new Date(2026, 2, 10).getTime(), null, 2],
       ["missing dateUit returns 0", null, new Date(2026, 3, 10), null, 0],
+      ["invalid Date instance returns 0", new Date(Number.NaN), new Date(2026, 3, 10), null, 0],
+      ["invalid ISO calendar dateUit returns 0", "2026-02-30", new Date(2026, 3, 10), null, 0],
+      ["malformed non-empty dateIn returns 0 instead of falling back to clock", new Date(2026, 0, 10), "not-a-date", new Date(2026, 5, 10), 0],
+      ["invalid ISO calendar dateIn returns 0", new Date(2026, 0, 10), "2026-02-30", new Date(2026, 5, 10), 0],
     ])("%s", (_name, dateUit, dateIn, refDate, expected) => {
       expect(Aanwezigheden.calculatePeriode(dateUit, dateIn, refDate)).toBe(expected);
-    });
-
-    test("falls back to current date when both dateIn and referenceDate are omitted", () => {
-      const { Aanwezigheden: TimedAanwezigheden } = loadFunctions(SCRIPT, { now: fixedNow });
-      expect(TimedAanwezigheden.calculatePeriode(new Date(2026, 2, 10), null)).toBe(3);
-    });
-  });
-
-  describe("uitleningStatus", () => {
-    test("formats returned loan status", () => {
-      expect(Aanwezigheden.uitleningStatus(new Date(2026, 0, 15), new Date(2026, 2, 15))).toBe(
-        ", teruggebracht na 2 maand(en)"
-      );
-    });
-
-    test("formats open loan status using referenceDate", () => {
-      expect(
-        Aanwezigheden.uitleningStatus(new Date(2026, 0, 15), null, new Date(2026, 3, 10))
-      ).toBe(", al uitgeleend voor 3 maand(en)");
-    });
-
-    test("formats open loan status falling back to fixed clock", () => {
-      const { Aanwezigheden: TimedAanwezigheden } = loadFunctions(SCRIPT, {
-        now: new Date(2026, 4, 10),
-      });
-      expect(TimedAanwezigheden.uitleningStatus(new Date(2026, 3, 10), null)).toBe(
-        ", al uitgeleend voor 1 maand(en)"
-      );
     });
   });
 
   describe("filterUitleningen", () => {
-    const clubavond = new Date(2026, 3, 17, 20, 0);
-    const jan = mockEntry({ Voornaam: "Jan", Naam: "Peeters" }, "lid-1");
-    const janSameNameDifferentId = mockEntry({ Voornaam: "Jan", Naam: "Peeters" }, "lid-99");
-    const an = mockEntry({ Voornaam: "An", Naam: "De Vries" }, "lid-2");
+    const jan = makeLid("Jan", "Peeters", "lid-1");
+    const janOtherId = makeLid("Jan", "Peeters", "lid-99");
+    const an = makeLid("An", "De Vries", "lid-2");
 
-    const openLoan = mockEntry({
-      Jaarlid: [jan],
-      Spel: [mockEntry({ Title: "Catan" })],
-      Uit: new Date(2026, 1, 14),
-      In: null,
+    const openLoan = makeLoan({ lid: jan, title: "Catan", uit: new Date(2026, 1, 14) });
+    const returnedOnClubavond = makeLoan({
+      lid: jan,
+      title: "Wingspan",
+      uit: new Date(2026, 0, 10),
+      returned: new Date(2026, 3, 17, 19, 30),
     });
-    const returnedToday = mockEntry({
-      Jaarlid: [jan],
-      Spel: [mockEntry({ Title: "Wingspan" })],
-      Uit: new Date(2026, 0, 10),
-      In: new Date(2026, 3, 17, 19, 30),
+    const returnedAfterClubavond = makeLoan({
+      lid: jan,
+      title: "Ticket to Ride",
+      uit: new Date(2026, 1, 14),
+      returned: new Date(2026, 4, 15),
     });
-    const returnedEarlier = mockEntry({
-      Jaarlid: [jan],
-      Spel: [mockEntry({ Title: "Azul" })],
-      Uit: new Date(2025, 11, 12),
-      In: new Date(2026, 2, 13),
+    const startedAfterClubavond = makeLoan({
+      lid: jan,
+      title: "Dune",
+      uit: new Date(2026, 4, 15),
     });
-    const otherMemberLoan = mockEntry({
-      Jaarlid: [an],
-      Spel: [mockEntry({ Title: "Carcassonne" })],
-      Uit: new Date(2026, 2, 13),
-      In: null,
+    const returnedEarlier = makeLoan({
+      lid: jan,
+      title: "Azul",
+      uit: new Date(2025, 11, 12),
+      returned: new Date(2026, 2, 13),
     });
-    const sameNameDifferentIdLoan = mockEntry({
-      Jaarlid: [janSameNameDifferentId],
-      Spel: [mockEntry({ Title: "Terraforming Mars" })],
-      Uit: new Date(2026, 2, 13),
-      In: null,
+    const malformedReturn = makeLoan({
+      lid: jan,
+      title: "Broken",
+      uit: new Date(2026, 1, 14),
+      returned: "not-a-date",
     });
-    const brokenLoan = mockEntry({ Jaarlid: [], Spel: [], Uit: null, In: null });
+    const otherMemberLoan = makeLoan({ lid: an, title: "Carcassonne", uit: new Date(2026, 2, 13) });
+    const sameNameOtherIdLoan = makeLoan({ lid: janOtherId, title: "Terraforming Mars", uit: new Date(2026, 2, 13) });
+    const brokenLoan = makeLoan({ lid: null, uit: null });
 
-    test("returns open loans and loans returned on currentDate for matching Lid id", () => {
+    test("includes loans open on, returned on, or returned after currentDate; excludes earlier returns and later starts", () => {
       const result = Aanwezigheden.filterUitleningen(
-        [openLoan, returnedToday, returnedEarlier, otherMemberLoan, sameNameDifferentIdLoan, brokenLoan],
+        [
+          openLoan,
+          returnedOnClubavond,
+          returnedAfterClubavond,
+          startedAfterClubavond,
+          returnedEarlier,
+          malformedReturn,
+          otherMemberLoan,
+          sameNameOtherIdLoan,
+          brokenLoan,
+        ],
         jan,
-        clubavond
+        CLUBAVOND
       );
-      expect(result).toEqual([openLoan, returnedToday]);
+      expect(result).toEqual([openLoan, returnedOnClubavond, returnedAfterClubavond]);
     });
 
-    test("falls back to Voornaam + Naam matching when entry ids are absent", () => {
-      const lidNoId = mockEntry({ Voornaam: "Jan", Naam: "Peeters" });
-      const loanNoId = mockEntry({
-        Jaarlid: [mockEntry({ Voornaam: "Jan", Naam: "Peeters" })],
-        Uit: new Date(2026, 2, 13),
-        In: null,
-      });
-      expect(Aanwezigheden.filterUitleningen([loanNoId], lidNoId, clubavond)).toEqual([loanNoId]);
+    test("matches numeric id 0 strictly", () => {
+      const lidZero = makeLid("Jan", "Peeters", 0);
+      const loanZero = makeLoan({ lid: makeLid("Jan", "Peeters", 0), title: "Catan", uit: new Date(2026, 1, 14) });
+      const loanOne = makeLoan({ lid: makeLid("Jan", "Peeters", 1), title: "Azul", uit: new Date(2026, 1, 14) });
+      expect(Aanwezigheden.filterUitleningen([loanZero, loanOne], lidZero, CLUBAVOND)).toEqual([loanZero]);
     });
 
-    test("handles empty/null inputs and does not match two nameless entries", () => {
-      const namelessA = mockEntry({ Voornaam: "", Naam: "" });
-      const namelessLoan = mockEntry({ Jaarlid: [mockEntry({ Voornaam: "", Naam: "" })], In: null });
-      expect(Aanwezigheden.filterUitleningen([namelessLoan], namelessA, clubavond)).toEqual([]);
-      expect(Aanwezigheden.filterUitleningen(null, jan, clubavond)).toEqual([]);
-      expect(Aanwezigheden.filterUitleningen([openLoan], null, clubavond)).toEqual([]);
+    test("falls back to Voornaam + Naam when only one or neither entry has an id", () => {
+      const lidNoId = makeLid("Jan", "Peeters");
+      const loanWithId = makeLoan({ lid: jan, title: "Catan", uit: new Date(2026, 2, 13) });
+      expect(Aanwezigheden.filterUitleningen([loanWithId], lidNoId, CLUBAVOND)).toEqual([loanWithId]);
+    });
+
+    test("returns only open loans when currentDate is null", () => {
+      expect(Aanwezigheden.filterUitleningen([openLoan, returnedOnClubavond], jan, null)).toEqual([openLoan]);
+    });
+
+    test("does not match two nameless entries without ids", () => {
+      const nameless = makeLid("", "");
+      const namelessLoan = makeLoan({ lid: makeLid("", ""), title: "Catan", uit: new Date(2026, 1, 14) });
+      expect(Aanwezigheden.filterUitleningen([namelessLoan], nameless, CLUBAVOND)).toEqual([]);
+    });
+
+    test.each([
+      ["null list", null, jan],
+      ["null lid", [openLoan], null],
+    ])("returns [] for %s", (_name, entries, lid) => {
+      expect(Aanwezigheden.filterUitleningen(entries, lid, CLUBAVOND)).toEqual([]);
     });
   });
 
   describe("calculateUitleningenBedrag", () => {
-    const returned3Months = mockEntry({ Uit: new Date(2026, 0, 10), In: new Date(2026, 3, 17) });
-    const returned1Month = mockEntry({ Uit: new Date(2026, 2, 13), In: new Date(2026, 3, 17) });
-    const openLoan = mockEntry({ Uit: new Date(2025, 11, 12), In: null });
+    const returned3Months = makeLoan({ uit: new Date(2026, 0, 10), returned: new Date(2026, 3, 17) });
+    const returned1Month = makeLoan({ uit: new Date(2026, 2, 13), returned: new Date(2026, 3, 17) });
+    const returnedLater = makeLoan({ uit: new Date(2026, 1, 14), returned: new Date(2026, 4, 15) });
+    const openLoan = makeLoan({ uit: new Date(2025, 11, 12) });
+    const negativeLoan = makeLoan({ uit: new Date(2026, 4, 10), returned: new Date(2026, 3, 17) });
+    const missingUit = makeLoan({ uit: null, returned: new Date(2026, 3, 17) });
 
-    test("sums returned loans multiplied by tariefPerMaand and ignores open loans", () => {
-      expect(
-        Aanwezigheden.calculateUitleningenBedrag([returned3Months, returned1Month, openLoan], 1)
-      ).toBe(4);
-      expect(
-        Aanwezigheden.calculateUitleningenBedrag([returned3Months, returned1Month, openLoan], 1.5)
-      ).toBe(6);
-    });
-
-    test("returns 0 for empty list, null, or zero/invalid rate", () => {
-      expect(Aanwezigheden.calculateUitleningenBedrag([], 1)).toBe(0);
-      expect(Aanwezigheden.calculateUitleningenBedrag(null, 1)).toBe(0);
-      expect(Aanwezigheden.calculateUitleningenBedrag([returned3Months], 0)).toBe(0);
-      expect(Aanwezigheden.calculateUitleningenBedrag([returned3Months], null)).toBe(0);
-    });
-  });
-
-  describe("formatUitleningenOverview", () => {
-    test("formats numbered list of returned and open loans using referenceDate", () => {
-      const refDate = new Date(2026, 3, 17);
-      const loans = [
-        mockEntry({
-          Spel: [mockEntry({ Title: "Wingspan" })],
-          Uit: new Date(2026, 0, 10),
-          In: new Date(2026, 3, 17),
-        }),
-        mockEntry({
-          Spel: [mockEntry({ Title: "Catan" })],
-          Uit: new Date(2026, 1, 14),
-          In: null,
-        }),
-        mockEntry({
-          Spel: [],
-          Uit: new Date(2026, 2, 13),
-          In: null,
-        }),
-      ];
-
-      expect(Aanwezigheden.formatUitleningenOverview(loans, refDate)).toBe(
-        [
-          "1) Wingspan, teruggebracht na 3 maand(en)",
-          "2) Catan, al uitgeleend voor 2 maand(en)",
-          "3) Onbekend spel, al uitgeleend voor 1 maand(en)",
-        ].join("\n")
-      );
-    });
-
-    test("returns empty string for empty or null input", () => {
-      expect(Aanwezigheden.formatUitleningenOverview([])).toBe("");
-      expect(Aanwezigheden.formatUitleningenOverview(null)).toBe("");
+    test.each([
+      ["sums returned loans at EUR 1/month and ignores open loans", [returned3Months, returned1Month, openLoan], 1, undefined, 4],
+      ["applies decimal rate cleanly", [returned3Months, returned1Month], 1.5, undefined, 6],
+      ["avoids floating-point drift (3 * 0.1)", [returned3Months], 0.1, undefined, 0.3],
+      ["ignores loans returned after referenceDate (historical accuracy)", [returned3Months, returnedLater], 1, CLUBAVOND, 3],
+      ["ignores negative period and missing Uit", [returned1Month, negativeLoan, missingUit], 1, CLUBAVOND, 1],
+      ["open-only list returns 0", [openLoan], 1, CLUBAVOND, 0],
+      ["empty list returns 0", [], 1, CLUBAVOND, 0],
+      ["null list returns 0", null, 1, CLUBAVOND, 0],
+      ["zero rate returns 0", [returned3Months], 0, CLUBAVOND, 0],
+      ["negative rate returns 0", [returned3Months], -1, CLUBAVOND, 0],
+    ])("%s", (_name, entries, rate, refDate, expected) => {
+      expect(Aanwezigheden.calculateUitleningenBedrag(entries, rate, refDate)).toBe(expected);
     });
   });
 
   describe("formatUitgeleendeSpellen", () => {
-    const refDate = new Date(2026, 3, 17);
-
-    test("formats full summary with Belgian EUR formatting", () => {
+    test("formats returned, open, future-returned (treated as open on referenceDate), missing-title, and missing-Uit loans", () => {
       const loans = [
-        mockEntry({
-          Spel: [mockEntry({ Title: "Wingspan" })],
-          Uit: new Date(2026, 0, 10),
-          In: new Date(2026, 3, 17),
-        }),
-        mockEntry({
-          Spel: [mockEntry({ Title: "Catan" })],
-          Uit: new Date(2026, 1, 14),
-          In: null,
-        }),
+        makeLoan({ title: "Wingspan", uit: new Date(2026, 0, 10), returned: new Date(2026, 3, 17) }),
+        makeLoan({ title: "Catan", uit: new Date(2026, 1, 14) }),
+        makeLoan({ title: "Ticket to Ride", uit: new Date(2026, 1, 14), returned: new Date(2026, 4, 15) }),
+        makeLoan({ uit: new Date(2026, 2, 13) }),
+        makeLoan({ title: "Azul", uit: null }),
       ];
 
-      expect(Aanwezigheden.formatUitgeleendeSpellen(loans, 1.5, refDate)).toBe(
+      expect(Aanwezigheden.formatUitgeleendeSpellen(loans, 1.5, CLUBAVOND)).toBe(
         [
           "Volgens Uitleningen te betalen: EUR 4,50",
           "Overzicht uitleningen:",
           "1) Wingspan, teruggebracht na 3 maand(en)",
           "2) Catan, al uitgeleend voor 2 maand(en)",
+          "3) Ticket to Ride, al uitgeleend voor 2 maand(en)",
+          "4) Onbekend spel, al uitgeleend voor 1 maand(en)",
+          "5) Azul, uitleendatum onbekend",
         ].join("\n")
       );
     });
 
-    test("returns empty string when list is empty", () => {
-      expect(Aanwezigheden.formatUitgeleendeSpellen([], 1, refDate)).toBe("");
+    test("formats open-only loans with EUR 0,00 payable", () => {
+      const loans = [makeLoan({ title: "Catan", uit: new Date(2026, 1, 14) })];
+      expect(Aanwezigheden.formatUitgeleendeSpellen(loans, 1, CLUBAVOND)).toBe(
+        [
+          "Volgens Uitleningen te betalen: EUR 0,00",
+          "Overzicht uitleningen:",
+          "1) Catan, al uitgeleend voor 2 maand(en)",
+        ].join("\n")
+      );
+    });
+
+    test.each([
+      ["empty array", []],
+      ["null", null],
+    ])("returns empty string for %s", (_name, entries) => {
+      expect(Aanwezigheden.formatUitgeleendeSpellen(entries, 1, CLUBAVOND)).toBe("");
     });
   });
 
   describe("calculateReadOnlyFields", () => {
-    const jan = mockEntry({ Voornaam: "Jan", Naam: "Peeters" }, "lid-1");
-    const historicalDatum = new Date(2026, 3, 17);
+    const jan = makeLid("Jan", "Peeters", "lid-1");
     const loans = [
-      mockEntry({
-        Jaarlid: [jan],
-        Spel: [mockEntry({ Title: "Wingspan" })],
-        Uit: new Date(2026, 0, 10),
-        In: new Date(2026, 3, 17),
-      }),
-      mockEntry({
-        Jaarlid: [jan],
-        Spel: [mockEntry({ Title: "Catan" })],
-        Uit: new Date(2026, 1, 14),
-        In: null,
-      }),
+      makeLoan({ lid: jan, title: "Wingspan", uit: new Date(2026, 0, 10), returned: new Date(2026, 3, 17) }),
+      makeLoan({ lid: jan, title: "Catan", uit: new Date(2026, 1, 14) }),
+      makeLoan({ lid: jan, title: "Ticket to Ride", uit: new Date(2026, 1, 14), returned: new Date(2026, 4, 15) }),
+      makeLoan({ lid: jan, title: "Dune", uit: new Date(2026, 4, 15) }),
     ];
 
-    test("computes all fields accurately using historical Datum instead of today", () => {
+    test("computes all 5 fields with historical Datum accuracy (independent of later clock)", () => {
       const { Aanwezigheden: LaterAanwezigheden } = loadFunctions(SCRIPT, {
         now: new Date(2027, 0, 15),
       });
@@ -486,146 +460,147 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         Hoedanigheid: "Nieuw jaarlid",
         Uitleningen: 3,
         Lid: [jan],
-        Datum: historicalDatum,
+        Datum: CLUBAVOND,
       });
 
-      const result = LaterAanwezigheden.calculateReadOnlyFields(
-        entry,
-        loans,
-        DEFAULT_TARIEVEN,
-        DEFAULT_REKENING
-      );
-
-      expect(result.bijdrage).toBe(12);
-      expect(result.uitleningen).toBe(3);
-      expect(result.totaal).toBe(15);
-      expect(result.betaling.split("\n")[7]).toBe("EUR15");
-      expect(result.betaling.split("\n")[10]).toBe(
-        "Forum Mortsel Jaarlid en Uitleningen Jan Peeters"
-      );
-      expect(result.uitgeleendeSpellen).toBe(
-        [
+      expect(
+        LaterAanwezigheden.calculateReadOnlyFields(entry, loans, DEFAULT_TARIEVEN, DEFAULT_REKENING)
+      ).toEqual({
+        bijdrage: 12,
+        uitleningen: 3,
+        totaal: 15,
+        betaling: expectedQr({
+          amount: "EUR15",
+          message: "Forum Mortsel Jaarlid en Uitleningen Jan Peeters",
+        }),
+        uitgeleendeSpellen: [
           "Volgens Uitleningen te betalen: EUR 3,00",
           "Overzicht uitleningen:",
           "1) Wingspan, teruggebracht na 3 maand(en)",
           "2) Catan, al uitgeleend voor 2 maand(en)",
-        ].join("\n")
-      );
+          "3) Ticket to Ride, al uitgeleend voor 2 maand(en)",
+        ].join("\n"),
+      });
     });
 
-    test("forces uitleningen to 0 for Eénmalig and Eerste deelname", () => {
-      const eenmalig = mockEntry({
+    test("forces uitleningen to 0 for Eénmalig while still showing existing Uitgeleende spellen", () => {
+      const entry = mockEntry({
         Hoedanigheid: "Eénmalig",
         Uitleningen: 5,
         Lid: [jan],
-        Datum: historicalDatum,
+        Datum: CLUBAVOND,
       });
-      const resEenmalig = Aanwezigheden.calculateReadOnlyFields(
-        eenmalig,
-        [],
-        DEFAULT_TARIEVEN,
-        DEFAULT_REKENING
-      );
-      expect(resEenmalig.bijdrage).toBe(2);
-      expect(resEenmalig.uitleningen).toBe(0);
-      expect(resEenmalig.totaal).toBe(2);
-      expect(resEenmalig.betaling.split("\n")[7]).toBe("EUR2");
 
-      const eerste = mockEntry({
+      expect(
+        Aanwezigheden.calculateReadOnlyFields(entry, [loans[1]], DEFAULT_TARIEVEN, DEFAULT_REKENING)
+      ).toEqual({
+        bijdrage: 2,
+        uitleningen: 0,
+        totaal: 2,
+        betaling: expectedQr({
+          amount: "EUR2",
+          message: "Forum Mortsel Clubavond Jan Peeters",
+        }),
+        uitgeleendeSpellen: [
+          "Volgens Uitleningen te betalen: EUR 0,00",
+          "Overzicht uitleningen:",
+          "1) Catan, al uitgeleend voor 2 maand(en)",
+        ].join("\n"),
+      });
+    });
+
+    test("forces uitleningen to 0 and returns empty QR for Eerste deelname with 0 fee", () => {
+      const entry = mockEntry({
         Hoedanigheid: "Eerste deelname",
         Uitleningen: 5,
         Lid: [jan],
-        Datum: historicalDatum,
+        Datum: CLUBAVOND,
       });
-      const resEerste = Aanwezigheden.calculateReadOnlyFields(
-        eerste,
-        [],
-        DEFAULT_TARIEVEN,
-        DEFAULT_REKENING
-      );
-      expect(resEerste.bijdrage).toBe(0);
-      expect(resEerste.uitleningen).toBe(0);
-      expect(resEerste.totaal).toBe(0);
-      expect(resEerste.betaling).toBe("");
+
+      expect(
+        Aanwezigheden.calculateReadOnlyFields(entry, [], DEFAULT_TARIEVEN, DEFAULT_REKENING)
+      ).toEqual({
+        bijdrage: 0,
+        uitleningen: 0,
+        totaal: 0,
+        betaling: "",
+        uitgeleendeSpellen: "",
+      });
     });
 
-    test("handles missing Lid, unset Uitleningen, and unset Datum defensively", () => {
-      const { Aanwezigheden: TimedAanwezigheden } = loadFunctions(SCRIPT, {
-        now: new Date(2026, 5, 10),
-      });
-      const entry = mockEntry({
-        Hoedanigheid: "Nieuw jaarlid - familie",
-        Uitleningen: "",
-        Lid: [],
-        Datum: null,
-      });
-
-      const result = TimedAanwezigheden.calculateReadOnlyFields(
-        entry,
-        loans,
-        DEFAULT_TARIEVEN,
-        DEFAULT_REKENING
-      );
-
-      expect(result.bijdrage).toBe(18);
-      expect(result.uitleningen).toBe(0);
-      expect(result.totaal).toBe(18);
-      expect(result.betaling.split("\n")[7]).toBe("EUR18");
-      expect(result.betaling.split("\n")[10]).toBe("Forum Mortsel Jaarlid familie");
-      expect(result.uitgeleendeSpellen).toBe("");
-    });
-  });
-
-  describe("setReadOnlyFields", () => {
-    const jan = mockEntry({ Voornaam: "Jan", Naam: "Peeters" }, "lid-1");
-    const clubavond = new Date(2026, 3, 17);
-
-    test("writes all 5 read-only fields onto the entry", () => {
-      const entry = mockEntry({
-        Hoedanigheid: "Eénmalig",
-        Uitleningen: 4,
-        Lid: [jan],
-        Datum: clubavond,
-      });
-
-      const returned = Aanwezigheden.setReadOnlyFields(
-        entry,
-        [],
-        DEFAULT_TARIEVEN,
-        DEFAULT_REKENING
-      );
-
-      expect(returned.totaal).toBe(2);
-      expect(entry.field("Bijdrage")).toBe(2);
-      expect(entry.field("Uitleningen")).toBe(0);
-      expect(entry.field("Totaal")).toBe(2);
-      expect(entry.field("Betaling").split("\n")[7]).toBe("EUR2");
-      expect(entry.field("Uitgeleende spellen")).toBe("");
-    });
-
-    test("clears stale Uitgeleende spellen on update when no loans match anymore", () => {
+    test("uses explicit referenceDate when entry Datum is unset", () => {
       const entry = mockEntry({
         Hoedanigheid: "Jaarlid",
         Uitleningen: 0,
         Lid: [jan],
-        Datum: clubavond,
-        "Uitgeleende spellen": "Oud overzicht",
+        Datum: null,
       });
 
-      Aanwezigheden.setReadOnlyFields(entry, [], DEFAULT_TARIEVEN, DEFAULT_REKENING);
-      expect(entry.field("Uitgeleende spellen")).toBe("");
+      expect(
+        Aanwezigheden.calculateReadOnlyFields(entry, [loans[1]], DEFAULT_TARIEVEN, DEFAULT_REKENING, CLUBAVOND)
+      ).toEqual({
+        bijdrage: 0,
+        uitleningen: 0,
+        totaal: 0,
+        betaling: "",
+        uitgeleendeSpellen: [
+          "Volgens Uitleningen te betalen: EUR 0,00",
+          "Overzicht uitleningen:",
+          "1) Catan, al uitgeleend voor 2 maand(en)",
+        ].join("\n"),
+      });
     });
 
-    test("returns null safely when entryObj is missing or not writable", () => {
-      expect(Aanwezigheden.setReadOnlyFields(null, [], DEFAULT_TARIEVEN, DEFAULT_REKENING)).toBeNull();
-      expect(Aanwezigheden.setReadOnlyFields({}, [], DEFAULT_TARIEVEN, DEFAULT_REKENING)).toBeNull();
+    test("falls back to fixed current clock when both entry Datum and referenceDate are unset", () => {
+      const entry = mockEntry({
+        Hoedanigheid: "Jaarlid",
+        Uitleningen: 0,
+        Lid: [jan],
+        Datum: null,
+      });
+
+      expect(
+        Aanwezigheden.calculateReadOnlyFields(entry, [loans[1]], DEFAULT_TARIEVEN, DEFAULT_REKENING)
+      ).toEqual({
+        bijdrage: 0,
+        uitleningen: 0,
+        totaal: 0,
+        betaling: "",
+        uitgeleendeSpellen: [
+          "Volgens Uitleningen te betalen: EUR 0,00",
+          "Overzicht uitleningen:",
+          "1) Catan, al uitgeleend voor 4 maand(en)",
+        ].join("\n"),
+      });
+    });
+
+    test("handles missing Lid and empty Uitleningen defensively", () => {
+      const entry = mockEntry({
+        Hoedanigheid: "Nieuw jaarlid - familie",
+        Uitleningen: "",
+        Lid: [],
+        Datum: CLUBAVOND,
+      });
+
+      expect(
+        Aanwezigheden.calculateReadOnlyFields(entry, loans, DEFAULT_TARIEVEN, DEFAULT_REKENING)
+      ).toEqual({
+        bijdrage: 18,
+        uitleningen: 0,
+        totaal: 18,
+        betaling: expectedQr({
+          amount: "EUR18",
+          message: "Forum Mortsel Jaarlid familie",
+        }),
+        uitgeleendeSpellen: "",
+      });
     });
   });
 
   describe("Memento JavaScript Field integration", () => {
-    test("evaluates 1-line bijdrageForHoedanigheid field expression without moment.min.js", () => {
+    test("evaluates 1-line bijdrageForHoedanigheid expression without moment.min.js", () => {
       const result = evalFieldExpression(
-        'Aanwezigheden.bijdrageForHoedanigheid(field("Hoedanigheid"), { nieuw: 0, jaarlid: 0, bezoeker: 2, individueel: 12, familie: 18, uitlening: 1 }).bedrag;',
+        `Aanwezigheden.bijdrageForHoedanigheid(field("Hoedanigheid"), ${JSON.stringify(DEFAULT_TARIEVEN)}).bedrag;`,
         {
           functions: [SCRIPT],
           fields: { Hoedanigheid: "Nieuw jaarlid" },
@@ -634,16 +609,40 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       expect(result).toBe(12);
     });
 
-    test("evaluates 1-line createBetalingQR field expression", () => {
+    test("evaluates 1-line createBetalingQR expression", () => {
       const result = evalFieldExpression(
-        'Aanwezigheden.createBetalingQR("Jan", "Peeters", field("Hoedanigheid"), field("Uitleningen"), { nieuw: 0, jaarlid: 0, bezoeker: 2, individueel: 12, familie: 18, uitlening: 1 }, { houder: "Forum Mortsel", iban: "BE68 5390 0754 7034", bic: "" });',
+        `Aanwezigheden.createBetalingQR("Jan", "Peeters", field("Hoedanigheid"), field("Uitleningen"), ${JSON.stringify(DEFAULT_TARIEVEN)}, ${JSON.stringify(DEFAULT_REKENING)});`,
         {
           functions: [SCRIPT],
           fields: { Hoedanigheid: "Jaarlid", Uitleningen: 3 },
         }
       );
-      expect(result.split("\n")[7]).toBe("EUR3");
-      expect(result.split("\n")[10]).toBe("Forum Mortsel Uitleningen Jan Peeters");
+      expect(result).toBe(
+        expectedQr({ amount: "EUR3", message: "Forum Mortsel Uitleningen Jan Peeters" })
+      );
+    });
+
+    test("handles unset Memento fields cleanly", () => {
+      const result = evalFieldExpression(
+        'Aanwezigheden.normalizeUitleningenBedrag(field("Hoedanigheid"), field("Uitleningen"));',
+        {
+          functions: [SCRIPT],
+          fields: {},
+        }
+      );
+      expect(result).toBe(0);
+    });
+
+    test("evaluates time-dependent calculatePeriode expression deterministically", () => {
+      const result = evalFieldExpression(
+        'Aanwezigheden.calculatePeriode(field("Uit"), field("In"));',
+        {
+          functions: [SCRIPT],
+          now: FIXED_NOW,
+          fields: { Uit: new Date(2026, 2, 10) },
+        }
+      );
+      expect(result).toBe(3);
     });
   });
 });

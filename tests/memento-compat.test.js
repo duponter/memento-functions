@@ -169,6 +169,13 @@ const DISALLOWED_PATTERNS = [
   },
   { label: "ES6 computed property key", regex: /[{,]\s*\[[^\]]+\]\s*:/ },
   { label: "ES2020+ BigInt or numeric separator", regex: /\b\d+n\b|\b\d+_\d+\b/ },
+  { label: "ES6 destructuring assignment", regex: /\bvar\s*(?:\{|\[)/ },
+  { label: "ES2016 exponentiation operator", regex: /\*\*/ },
+  { label: "ES6 binary/octal literal", regex: /\b0[bBoO][0-7]+\b/ },
+  {
+    label: "ES2015+ prototype/static method (unsafe in Rhino ES5)",
+    regex: /\.(?:includes|startsWith|endsWith|padStart|padEnd|repeat|replaceAll|find|findIndex|flat|flatMap|at)\s*\(|\b(?:Object\.(?:assign|entries|values|fromEntries)|Number\.(?:isNaN|isFinite|parseInt|parseFloat)|Array\.from)\s*\(/,
+  },
   {
     label: "Node/Bun/DOM globals",
     regex: /(?:^|[^\w$.])(?:process|Bun|window|document|console|fetch|globalThis|global|Buffer|setTimeout|setInterval|clearTimeout|clearInterval|URL|XMLHttpRequest)\b(?!\s*:)/,
@@ -179,9 +186,15 @@ const DISALLOWED_PATTERNS = [
   },
 ];
 
+const IBAN_LITERAL_REGEX = /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}\b/;
+
 function findViolations(source) {
   const codeOnly = stripCommentsAndLiterals(source);
-  return DISALLOWED_PATTERNS.filter(({ regex }) => regex.test(codeOnly)).map(({ label }) => label);
+  const violations = DISALLOWED_PATTERNS.filter(({ regex }) => regex.test(codeOnly)).map(({ label }) => label);
+  if (IBAN_LITERAL_REGEX.test(source)) {
+    violations.push("hardcoded IBAN literal (pass rekening as parameter)");
+  }
+  return violations;
 }
 
 function expectedNamespaceFromFilename(file) {
@@ -270,6 +283,12 @@ describe("Memento ES5 compatibility guardrails", () => {
       'var url = "https://example.com"; const leaked = 1;',
       "// /*\nfetch('x');\n// */",
       "async/**/function f() {}",
+      "var a = [1, 2].includes(1);",
+      "var s = x.startsWith('a');",
+      "var o = Object.assign({}, a);",
+      "var { a } = obj;",
+      "var p = 2 ** 3;",
+      'var iban = "BE68 5390 0754 7034";',
     ];
 
     for (const sample of disallowedSamples) {

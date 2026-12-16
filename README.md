@@ -45,25 +45,40 @@ In a Memento script editor (**JavaScript Field**, **Trigger**, **Action**, **Sha
 JavaScript Fields run in a read-only entry context with only `field("...")` and enabled JavaScript libraries (no Memento JavaScript API such as `entry()`, `lib()`, `sql()`, or `http()`). Call the namespaced function as the final expression (no `return`):
 
 ```js
-Aanwezigheden.daysUntil(field("Datum"));
+Aanwezigheden.bijdrageForHoedanigheid(field("Hoedanigheid"), tarieven).bedrag;
 ```
 
 Configure the field's **Execute script in real time** toggle based on the method's JSDoc:
 - **No** (default) when the calculation only depends on entry field values (runs on edit).
-- **Yes** when the calculation depends on the current time (e.g. `moment()` with no arguments; runs on edit and display).
+- **Yes** when the calculation depends on the current time (e.g. `new Date()` or `moment()` with no arguments; runs on edit and display).
 
 ### 3. Call from Triggers, Actions, Shared Scripts, or Data Sources
 
-Triggers, Actions, Shared Scripts, and Custom Data Sources have access to the full [Memento JavaScript API](https://scripts.mementodatabase.com/script_api/) (`entry()`, `lib()`, `libByName()`, `sql()`, `http()`, `file()`, `message()`, etc.) and can call the same pure functions by passing entry field values explicitly:
+Triggers, Actions, Shared Scripts, and Custom Data Sources have access to the full [Memento JavaScript API](https://scripts.mementodatabase.com/script_api/) (`entry()`, `lib()`, `libByName()`, `sql()`, `http()`, `file()`, `message()`, etc.) and call the pure library functions by passing entry data and configuration explicitly.
+
+Example **OnCreate / OnUpdate Trigger** on `Aanwezigheden`:
 
 ```js
-var days = Aanwezigheden.daysUntil(entry().field("Datum"));
+var tarieven = { nieuw: 0, jaarlid: 0, bezoeker: 2, individueel: 12, familie: 18, uitlening: 1 };
+var rekening = { houder: "<Naam rekeninghouder>", iban: "<BE IBAN>", bic: "" };
+var fields = Aanwezigheden.calculateReadOnlyFields(
+  entry(),
+  libByName("Uitleningen").entries(),
+  tarieven,
+  rekening
+);
+
+entry().set("Bijdrage", fields.bijdrage);
+entry().set("Uitleningen", fields.uitleningen);
+entry().set("Totaal", fields.totaal);
+entry().set("Betaling", fields.betaling);
+entry().set("Uitgeleende spellen", fields.uitgeleendeSpellen);
 ```
 
 ## Writing New Functions & Tests
 
 1. Add generic libraries to `functions/<name>.js`, or library-specific files to `functions/<group>/<library>.js`.
-2. Write **strict ES5** exposing a single top-level `var <PascalCaseName> = { ... };` namespace object with pure `methodName: function (...) { ... }` methods (no `const`/`let`, arrow functions, template literals, method shorthand, `import`/`export`, Node/Bun APIs, or bare Memento globals).
+2. Write **strict ES5** exposing a single top-level `var <PascalCaseName> = { ... };` (or ES5 IIFE) namespace object with pure functions (no `const`/`let`, arrow functions, template literals, method shorthand, ES2015+ prototype methods, `import`/`export`, Node/Bun APIs, or bare Memento globals).
 3. Mirror the path in `tests/` and test using `loadFunctions` / `evalFieldExpression` from `tests/helpers/memento.js`:
 
 ```js
@@ -72,18 +87,19 @@ import { evalFieldExpression, loadFunctions } from "../helpers/memento.js";
 
 describe("functions/forummortsel/aanwezigheden.js", () => {
   test("direct pure function call", () => {
-    const { Aanwezigheden } = loadFunctions("forummortsel/aanwezigheden.js", { withMoment: true });
-    expect(Aanwezigheden.daysBetween(new Date(2026, 0, 1), new Date(2026, 0, 4))).toBe(3);
+    const { Aanwezigheden } = loadFunctions("forummortsel/aanwezigheden.js");
+    expect(Aanwezigheden.calculatePeriode(new Date(2026, 0, 10), new Date(2026, 3, 17))).toBe(3);
   });
 
   test("1-line Memento JavaScript Field expression", () => {
-    const result = evalFieldExpression('Aanwezigheden.daysUntil(field("Datum"));', {
-      functions: ["forummortsel/aanwezigheden.js"],
-      withMoment: true,
-      now: new Date(2026, 5, 10, 9, 0, 0),
-      fields: { Datum: new Date(2026, 5, 14) },
-    });
-    expect(result).toBe(4);
+    const result = evalFieldExpression(
+      'Aanwezigheden.normalizeUitleningenBedrag(field("Hoedanigheid"), field("Uitleningen"));',
+      {
+        functions: ["forummortsel/aanwezigheden.js"],
+        fields: { Hoedanigheid: "Eénmalig", Uitleningen: 5 },
+      }
+    );
+    expect(result).toBe(0);
   });
 });
 ```

@@ -136,7 +136,7 @@ export function loadFunctions(files, { withMoment = false, now } = {}) {
 }
 
 /**
- * Evaluates a Memento JavaScript Field expression (e.g. `Aanwezigheden.daysUntil(field("Datum"));`)
+ * Evaluates a Memento JavaScript Field expression (e.g. `Aanwezigheden.normalizeUitleningenBedrag(field("Hoedanigheid"), field("Uitleningen"));`)
  * and returns the value of the last evaluated expression.
  *
  * @param {string} expression
