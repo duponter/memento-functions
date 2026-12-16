@@ -39,11 +39,11 @@ var Aanwezigheden = {
         break;
       case "Eerste deelname":
         bedrag = Aanwezigheden._toAmount(prices.nieuw);
-        label = "Clubavond";
+        label = "Eerste clubavond";
         break;
       case "Jaarlid":
         bedrag = Aanwezigheden._toAmount(prices.jaarlid);
-        label = "Clubavond";
+        label = "Clubavond jaarlid";
         break;
       default:
         bedrag = 0;

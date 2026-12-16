@@ -52,15 +52,15 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       expect(Aanwezigheden.bijdrageForHoedanigheid(input, tarieven)).toEqual(expected);
     });
 
-    test("applies non-zero jaarlid and nieuw rates with Clubavond label", () => {
+    test("applies non-zero jaarlid and nieuw rates with distinct labels", () => {
       const customTarieven = { ...DEFAULT_TARIEVEN, jaarlid: 2, nieuw: 1.5 };
       expect(Aanwezigheden.bijdrageForHoedanigheid("Jaarlid", customTarieven)).toEqual({
         bedrag: 2,
-        label: "Clubavond",
+        label: "Clubavond jaarlid",
       });
       expect(Aanwezigheden.bijdrageForHoedanigheid("Eerste deelname", customTarieven)).toEqual({
         bedrag: 1.5,
-        label: "Clubavond",
+        label: "Eerste clubavond",
       });
     });
 
@@ -240,7 +240,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       );
       const lines = qr.split("\n");
       expect(lines[7]).toBe("EUR3");
-      expect(lines[10]).toBe("Forum Mortsel Clubavond en Uitleningen Jan Peeters");
+      expect(lines[10]).toBe("Forum Mortsel Clubavond jaarlid en Uitleningen Jan Peeters");
     });
   });
 
