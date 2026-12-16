@@ -2,6 +2,7 @@
 
 > **Status:** Planned (Blocked on prerequisites)
 > **Domain Context:** Zie [`docs/forummortsel/glossary.md`](glossary.md) voor alle begrippen, libraries en business rules.
+> **Configuratie (Fase 2):** Zie [`docs/forummortsel/instellingen-library.md`](instellingen-library.md) voor de 6e library `Instellingen` (datum-geversioneerde tarieven & SEPA-rekeninggegevens).
 > **Target Platforms:** Memento Database op **Android phone** en **iOS** (100% offline werking vereist).
 
 ---
@@ -106,7 +107,7 @@ Het Memento Action-script op `Leden` bevat **geen** duplicatie van business logi
 
 ### Vereiste Memento-permissies (per toestel in te stellen)
 
-- **Library Access:** `Leden`, `Lidmaatschappen`, `Uitleningen`, `Aanwezigheden` (en `Collectie` indien Stap 5 geactiveerd wordt).
+- **Library Access:** `Leden`, `Lidmaatschappen`, `Uitleningen`, `Aanwezigheden`, `Instellingen` (zie [`instellingen-library.md`](instellingen-library.md)) en `Collectie` indien Stap 5 geactiveerd wordt.
 - **Network permission:** **Niet nodig** (100% offline werking via Barcode/QR-veld).
 
 ---
