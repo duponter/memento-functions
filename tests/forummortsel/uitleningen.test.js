@@ -1,0 +1,201 @@
+import { describe, expect, test } from "bun:test";
+import { evalFieldExpression, loadFunctions, mockEntry } from "../helpers/sandbox.js";
+
+const SCRIPTS = ["utils.js", "forummortsel/leden.js", "forummortsel/uitleningen.js"];
+const FIXED_NOW = new Date(2026, 5, 10, 20, 0, 0);
+const CLUBAVOND = new Date(2026, 3, 17, 20, 0, 0);
+
+function makeLid(voornaam, naam, id = undefined) {
+  return mockEntry({ Voornaam: voornaam, Naam: naam }, id);
+}
+
+function makeLoan({ lid, title, uit, returned = null }) {
+  return mockEntry({
+    Jaarlid: lid ? [lid] : [],
+    Spel: title !== undefined ? [mockEntry({ Title: title })] : [],
+    Uit: uit,
+    In: returned,
+  });
+}
+
+describe("functions/forummortsel/uitleningen.js", () => {
+  const { Uitleningen } = loadFunctions(SCRIPTS, { now: FIXED_NOW });
+
+  describe("calculatePeriode", () => {
+    test.each([
+      ["multi-month span in same year", new Date(2026, 0, 15), new Date(2026, 3, 10), null, 3],
+      ["span across year boundary", new Date(2025, 10, 20), new Date(2026, 1, 10), null, 3],
+      ["open loan using explicit referenceDate", new Date(2026, 1, 14), null, new Date(2026, 3, 18), 2],
+      ["open loan falling back to current clock", new Date(2026, 2, 10), null, undefined, 3],
+      ["ISO date strings", "2025-12-12", "2026-03-14", null, 3],
+      ["numeric timestamps", new Date(2026, 0, 10).getTime(), new Date(2026, 2, 10).getTime(), null, 2],
+    ])("counts calendar months for %s", (_name, dateUit, dateIn, refDate, expected) => {
+      expect(Uitleningen.calculatePeriode(dateUit, dateIn, refDate)).toBe(expected);
+    });
+
+    test.each([
+      ["borrowed and returned in same month", new Date(2026, 3, 5), new Date(2026, 3, 25), null],
+      ["dateIn precedes dateUit", new Date(2026, 5, 10), new Date(2026, 3, 10), null],
+      ["dateUit is missing", null, new Date(2026, 3, 10), null],
+      ["dateUit is an invalid Date instance", new Date(Number.NaN), new Date(2026, 3, 10), null],
+      ["dateUit is an invalid ISO calendar date", "2026-02-30", new Date(2026, 3, 10), null],
+      ["dateIn is malformed (does not fall back to clock)", new Date(2026, 0, 10), "not-a-date", new Date(2026, 5, 10)],
+      ["dateIn is an invalid ISO calendar date", new Date(2026, 0, 10), "2026-02-30", new Date(2026, 5, 10)],
+    ])("returns 0 months when %s", (_name, dateUit, dateIn, refDate) => {
+      expect(Uitleningen.calculatePeriode(dateUit, dateIn, refDate)).toBe(0);
+    });
+  });
+
+  describe("filterForLid", () => {
+    const jan = makeLid("Jan", "Peeters", "lid-1");
+    const janOtherId = makeLid("Jan", "Peeters", "lid-99");
+    const an = makeLid("An", "De Vries", "lid-2");
+
+    const openLoan = makeLoan({ lid: jan, title: "Catan", uit: new Date(2026, 1, 14) });
+    const returnedOnClubavond = makeLoan({
+      lid: jan,
+      title: "Wingspan",
+      uit: new Date(2026, 0, 10),
+      returned: new Date(2026, 3, 17, 19, 30),
+    });
+    const returnedAfterClubavond = makeLoan({
+      lid: jan,
+      title: "Ticket to Ride",
+      uit: new Date(2026, 1, 14),
+      returned: new Date(2026, 4, 15),
+    });
+    const startedAfterClubavond = makeLoan({
+      lid: jan,
+      title: "Dune",
+      uit: new Date(2026, 4, 15),
+    });
+    const returnedEarlier = makeLoan({
+      lid: jan,
+      title: "Azul",
+      uit: new Date(2025, 11, 12),
+      returned: new Date(2026, 2, 13),
+    });
+    const malformedReturn = makeLoan({
+      lid: jan,
+      title: "Broken",
+      uit: new Date(2026, 1, 14),
+      returned: "not-a-date",
+    });
+    const otherMemberLoan = makeLoan({ lid: an, title: "Carcassonne", uit: new Date(2026, 2, 13) });
+    const sameNameOtherIdLoan = makeLoan({ lid: janOtherId, title: "Terraforming Mars", uit: new Date(2026, 2, 13) });
+    const brokenLoan = makeLoan({ lid: null, uit: null });
+
+    test("includes loans open on, returned on, or returned after currentDate; excludes earlier returns and later starts", () => {
+      expect(
+        Uitleningen.filterForLid(
+          [
+            openLoan,
+            returnedOnClubavond,
+            returnedAfterClubavond,
+            startedAfterClubavond,
+            returnedEarlier,
+            malformedReturn,
+            otherMemberLoan,
+            sameNameOtherIdLoan,
+            brokenLoan,
+          ],
+          jan,
+          CLUBAVOND
+        )
+      ).toEqual([openLoan, returnedOnClubavond, returnedAfterClubavond]);
+    });
+
+    test("returns only open loans when currentDate is null", () => {
+      expect(Uitleningen.filterForLid([openLoan, returnedOnClubavond], jan, null)).toEqual([openLoan]);
+    });
+
+    test.each([
+      ["entries list is null", null, jan],
+      ["lid is null", [openLoan], null],
+    ])("returns empty list when %s", (_name, entries, lid) => {
+      expect(Uitleningen.filterForLid(entries, lid, CLUBAVOND)).toEqual([]);
+    });
+  });
+
+  describe("calculateBedrag", () => {
+    const returned3Months = makeLoan({ uit: new Date(2026, 0, 10), returned: new Date(2026, 3, 17) });
+    const returned1Month = makeLoan({ uit: new Date(2026, 2, 13), returned: new Date(2026, 3, 17) });
+    const returnedLater = makeLoan({ uit: new Date(2026, 1, 14), returned: new Date(2026, 4, 15) });
+    const openLoan = makeLoan({ uit: new Date(2025, 11, 12) });
+    const negativeLoan = makeLoan({ uit: new Date(2026, 4, 10), returned: new Date(2026, 3, 17) });
+    const missingUit = makeLoan({ uit: null, returned: new Date(2026, 3, 17) });
+
+    test.each([
+      ["sums returned loans at EUR 1/month and ignores open loans", [returned3Months, returned1Month, openLoan], 1, undefined, 4],
+      ["applies decimal rate cleanly", [returned3Months, returned1Month], 1.5, undefined, 6],
+      ["avoids floating-point drift (3 * 0.1)", [returned3Months], 0.1, undefined, 0.3],
+      ["ignores loans returned after referenceDate (historical accuracy)", [returned3Months, returnedLater], 1, CLUBAVOND, 3],
+      ["ignores negative period and missing Uit", [returned1Month, negativeLoan, missingUit], 1, CLUBAVOND, 1],
+    ])("%s", (_name, entries, rate, refDate, expected) => {
+      expect(Uitleningen.calculateBedrag(entries, rate, refDate)).toBe(expected);
+    });
+
+    test.each([
+      ["all loans are still open", [openLoan], 1],
+      ["entries list is empty", [], 1],
+      ["entries list is null", null, 1],
+      ["rate is 0", [returned3Months], 0],
+      ["rate is negative", [returned3Months], -1],
+    ])("returns 0 when %s", (_name, entries, rate) => {
+      expect(Uitleningen.calculateBedrag(entries, rate, CLUBAVOND)).toBe(0);
+    });
+  });
+
+  describe("formatUitgeleendeSpellen", () => {
+    test("formats returned, open, future-returned (as open on referenceDate), missing-title, and missing-Uit loans", () => {
+      const loans = [
+        makeLoan({ title: "Wingspan", uit: new Date(2026, 0, 10), returned: new Date(2026, 3, 17) }),
+        makeLoan({ title: "Catan", uit: new Date(2026, 1, 14) }),
+        makeLoan({ title: "Ticket to Ride", uit: new Date(2026, 1, 14), returned: new Date(2026, 4, 15) }),
+        makeLoan({ uit: new Date(2026, 2, 13) }),
+        makeLoan({ title: "Azul", uit: null }),
+      ];
+
+      expect(Uitleningen.formatUitgeleendeSpellen(loans, 1.5, CLUBAVOND)).toBe(
+        [
+          "Volgens Uitleningen te betalen: EUR 4,50",
+          "Overzicht uitleningen:",
+          "1) Wingspan, teruggebracht na 3 maand(en)",
+          "2) Catan, al uitgeleend voor 2 maand(en)",
+          "3) Ticket to Ride, al uitgeleend voor 2 maand(en)",
+          "4) Onbekend spel, al uitgeleend voor 1 maand(en)",
+          "5) Azul, uitleendatum onbekend",
+        ].join("\n")
+      );
+    });
+
+    test("formats open-only loans with EUR 0,00 payable", () => {
+      const loans = [makeLoan({ title: "Catan", uit: new Date(2026, 1, 14) })];
+      expect(Uitleningen.formatUitgeleendeSpellen(loans, 1, CLUBAVOND)).toBe(
+        [
+          "Volgens Uitleningen te betalen: EUR 0,00",
+          "Overzicht uitleningen:",
+          "1) Catan, al uitgeleend voor 2 maand(en)",
+        ].join("\n")
+      );
+    });
+
+    test.each([
+      ["entries list is empty", []],
+      ["entries list is null", null],
+    ])("returns empty summary when %s", (_name, entries) => {
+      expect(Uitleningen.formatUitgeleendeSpellen(entries, 1, CLUBAVOND)).toBe("");
+    });
+  });
+
+  describe("Memento JavaScript Field integration", () => {
+    test("evaluates time-dependent calculatePeriode expression deterministically", () => {
+      const result = evalFieldExpression('Uitleningen.calculatePeriode(field("Uit"), field("In"));', {
+        functions: SCRIPTS,
+        now: FIXED_NOW,
+        fields: { Uit: new Date(2026, 2, 10) },
+      });
+      expect(result).toBe(3);
+    });
+  });
+});

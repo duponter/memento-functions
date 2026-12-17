@@ -13,7 +13,7 @@ Repository guidelines for authoring and testing JavaScript libraries for **Memen
   - `functions/<name>.js` — Generic, cross-group utility libraries.
   - `functions/<group>/<library>.js` — Library-specific functions grouped by Memento Group, one file per Memento Library (e.g., `functions/forummortsel/aanwezigheden.js`).
 - `docs/` — Domain glossaries, business context, and feature specs per Memento Group (e.g., `docs/forummortsel/glossary.md`, `docs/forummortsel/aanwezigheid-wizard.md`).
-- `tests/` — Unit tests mirroring `functions/` (`tests/<name>.test.js`, `tests/<group>/<library>.test.js`), executed inside an isolated sandbox (`tests/helpers/memento.js`).
+- `tests/` — Unit tests mirroring `functions/` (`tests/<name>.test.js`, `tests/<group>/<library>.test.js`), executed inside an isolated sandbox (`tests/helpers/sandbox.js`).
 - `vendor/moment.min.js` — Vendored Moment.js for local testing of libraries that require Memento's built-in `moment.min.js`.
 
 ## Hard Constraints
@@ -36,7 +36,7 @@ Every file under `functions/` **must**:
 
 - **Single namespace object per file:** Define exactly one top-level PascalCase namespace object matching the file name using `var` (e.g., `var Aanwezigheden = { ... };` in `aanwezigheden.js`). Namespace names must be unique across all files under `functions/` because Memento loads imported libraries into a shared global scope.
 - **Pure functions only:** Accept all inputs as explicit parameters—never call bare Memento runtime globals (`field()`, `entry()`, `lib()`, `libByName()`, `http()`, `file()`, `message()`, `sql()`, `log()`, etc.) inside `functions/`. Keeping functions pure makes them reusable in both **JavaScript Fields** and **Triggers / Actions / Data Sources**. Entry objects passed as arguments (such as items in a Link-to-Entry `Entry[]` array or `entry()` from a Trigger/Action) may be read via `entryObj.field("...")`.
-- **1-line Memento JavaScript Field integration:** Each JavaScript Field calls the namespaced function with `field(...)` arguments as its final evaluated expression (e.g., `Aanwezigheden.daysUntil(field("Datum"));`). No top-level `return`, no mutation, and no Trigger/Action APIs in JavaScript Fields.
+- **1-line Memento JavaScript Field integration:** Each JavaScript Field calls the namespaced function with `field(...)` arguments as its final evaluated expression (e.g., `Aanwezigheden.normalizeUitleningenBedrag(field("Hoedanigheid"), field("Uitleningen"));`). No top-level `return`, no mutation, and no Trigger/Action APIs in JavaScript Fields.
 - **Null/empty safety:** Memento fields can be unset (`null` / `undefined` / `""`, or `[]` for empty Link-to-Entry fields). Handle empty and invalid inputs defensively without throwing.
 - **JSDoc metadata:** Document required libraries (`Requires: moment.min.js`, or other files in `functions/`) in the file-top JSDoc, and on each public method note:
   - **`Execute script in real time:`** `No` (default) or `Yes` (required if the method depends on current time such as `moment()` with no arguments)
@@ -47,7 +47,7 @@ Every file under `functions/` **must**:
 
 - Run `./test.sh` after every change.
 - Place all tests in `tests/` mirroring `functions/` — never inside `functions/`.
-- Load function files with `loadFunctions(...)` (and verify 1-line field calls with `evalFieldExpression(...)`) from `tests/helpers/memento.js`. Never import `functions/**/*.js` directly with ES `import`.
+- Load function files with `loadFunctions(...)` (and verify 1-line field calls with `evalFieldExpression(...)`) from `tests/helpers/sandbox.js`. Never import `functions/**/*.js` directly with ES `import`.
 - `withMoment` defaults to `false` (matching Memento's opt-in `moment.min.js`); pass `{ withMoment: true }` only when testing libraries that require `moment.min.js`.
 - For methods depending on current time (`moment()` or `new Date()`), always pass a deterministic `now` value to `loadFunctions` / `evalFieldExpression`.
 - Keep `tests/memento-compat.test.js` passing for all files under `functions/`.

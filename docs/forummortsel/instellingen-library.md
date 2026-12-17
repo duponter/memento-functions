@@ -38,6 +38,7 @@ Bij een tarief- of rekeningwijziging (bv. per nieuw kalenderjaar) wordt een **ni
 | Veldnaam *(voorstel)* | Memento Veldtype | Verplicht | Beschrijving |
 | --- | --- | --- | --- |
 | `Geldig vanaf` | Date | Ja | Eerste datum waarop deze tarieven en rekeninggegevens actief zijn |
+| `Avondbijdrage nieuw` | Currency | Ja | Toegangsprijs clubavond voor een nieuwe bezoeker (eerste deelname; standaard 0) |
 | `Avondbijdrage jaarlid` | Currency | Ja | Toegangsprijs clubavond voor een actief jaarlid |
 | `Avondbijdrage bezoeker` | Currency | Ja | Toegangsprijs clubavond voor een bezoeker (niet-jaarlid, niet 1e bezoek) |
 | `Lidmaatschap individueel` | Currency | Ja | Prijs individueel jaarlidmaatschap |
@@ -60,11 +61,12 @@ Alle functies onder `functions/forummortsel/*.js` blijven onafhankelijk van de `
 ```js
 // tarieven
 {
-  jaarlid: 2,
-  bezoeker: 4,
-  individueel: 20,
-  familie: 30,
-  uitleningPerMaand: 1
+  nieuw: 0,
+  jaarlid: 0,
+  bezoeker: 2,
+  individueel: 12,
+  familie: 18,
+  uitlening: 1
 }
 
 // rekening
@@ -81,7 +83,7 @@ Volg strikt de regels uit [`AGENTS.md`](../../AGENTS.md) (strict ES5, pure funct
 
 - **`Instellingen.fromEntry(entryObj)`** *(Requires: none of `moment.min.js` indien datumconversie gebruikt wordt)*:
   - Leest een doorgegeven Memento `Entry`-object uit `Instellingen` via `entryObj.field(...)`.
-  - Retourneert een genormaliseerd configuratieobject `{ geldigVanaf, tarieven: { jaarlid, bezoeker, individueel, familie, uitleningPerMaand }, rekening: { iban, houder, bic } }`, of `null` bij ontbrekende/ongeldige input.
+  - Retourneert een genormaliseerd configuratieobject `{ geldigVanaf, tarieven: { nieuw, jaarlid, bezoeker, individueel, familie, uitlening }, rekening: { iban, houder, bic } }`, of `null` bij ontbrekende/ongeldige input.
 - **`Instellingen.activeForDate(entries, targetDate)`** *(Requires: `moment.min.js`)*:
   - Ontvangt een array van `Instellingen`-entries (of reeds gemapte config-objecten) en een `clubavondDatum`.
   - Selecteert op kalenderdagniveau de meest recente geldige configuratie met `geldigVanaf <= targetDate`.
