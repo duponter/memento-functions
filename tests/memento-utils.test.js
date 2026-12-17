@@ -48,15 +48,20 @@ describe("functions/memento-utils.js", () => {
 
   describe("isUnset", () => {
     test.each([
-      ["null", null, true],
-      ["undefined", undefined, true],
-      ["empty string", "", true],
-      ["whitespace string", "   ", true],
-      ["zero", 0, false],
-      ["false", false, false],
-      ["non-empty string", "x", false],
-    ])("%s -> %s", (_name, input, expected) => {
-      expect(MementoUtils.isUnset(input)).toBe(expected);
+      ["null", null],
+      ["undefined", undefined],
+      ["empty string", ""],
+      ["whitespace string", "   "],
+    ])("returns true for %s", (_name, input) => {
+      expect(MementoUtils.isUnset(input)).toBe(true);
+    });
+
+    test.each([
+      ["zero", 0],
+      ["false", false],
+      ["non-empty string", "x"],
+    ])("returns false for %s", (_name, input) => {
+      expect(MementoUtils.isUnset(input)).toBe(false);
     });
   });
 
@@ -75,20 +80,25 @@ describe("functions/memento-utils.js", () => {
       ["positive integer", 3, 3],
       ["dot-decimal string with whitespace", " 2.5 ", 2.5],
       ["European comma-decimal string", "12,50", 12.5],
-      ["zero string", "0", 0],
-      ["null", null, 0],
-      ["undefined", undefined, 0],
-      ["empty string", "", 0],
-      ["whitespace string", "   ", 0],
-      ["negative number", -4, 0],
-      ["NaN", Number.NaN, 0],
-      ["Infinity", Number.POSITIVE_INFINITY, 0],
-      ["non-numeric string", "abc", 0],
-      ["boolean", true, 0],
-      ["array", [3], 0],
-      ["plain object", {}, 0],
-    ])("%s -> %s", (_name, input, expected) => {
+    ])("parses %s", (_name, input, expected) => {
       expect(MementoUtils.toAmount(input)).toBe(expected);
+    });
+
+    test.each([
+      ["zero string", "0"],
+      ["null", null],
+      ["undefined", undefined],
+      ["empty string", ""],
+      ["whitespace string", "   "],
+      ["negative number", -4],
+      ["NaN", Number.NaN],
+      ["Infinity", Number.POSITIVE_INFINITY],
+      ["non-numeric string", "abc"],
+      ["boolean", true],
+      ["array", [3]],
+      ["plain object", {}],
+    ])("returns 0 for %s", (_name, input) => {
+      expect(MementoUtils.toAmount(input)).toBe(0);
     });
   });
 
@@ -122,10 +132,15 @@ describe("functions/memento-utils.js", () => {
     test.each([
       ["Date instance", new Date(2026, 3, 17, 23, 59), 20260417],
       ["ISO date string", "2026-01-05", 20260105],
-      ["invalid input", "2026-02-30", null],
-      ["null", null, null],
-    ])("%s -> %s", (_name, input, expected) => {
+    ])("returns YYYYMMDD key for %s", (_name, input, expected) => {
       expect(MementoUtils.dayKey(input)).toBe(expected);
+    });
+
+    test.each([
+      ["invalid ISO date", "2026-02-30"],
+      ["null", null],
+    ])("returns null for %s", (_name, input) => {
+      expect(MementoUtils.dayKey(input)).toBeNull();
     });
   });
 });

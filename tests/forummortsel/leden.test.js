@@ -10,18 +10,23 @@ describe("functions/forummortsel/leden.js", () => {
 
   describe("isSame", () => {
     test.each([
-      ["same string id", makeLid("Jan", "Peeters", "lid-1"), makeLid("Jan", "Peeters", "lid-1"), true],
-      ["same numeric id 0", makeLid("Jan", "Peeters", 0), makeLid("Jan", "Peeters", 0), true],
-      ["same name but different ids", makeLid("Jan", "Peeters", "lid-1"), makeLid("Jan", "Peeters", "lid-99"), false],
-      ["numeric id 0 vs id 1", makeLid("Jan", "Peeters", 0), makeLid("Jan", "Peeters", 1), false],
-      ["fallback to name when neither has id", makeLid("Jan", "Peeters"), makeLid(" Jan ", "Peeters "), true],
-      ["fallback to name when only one has id", makeLid("Jan", "Peeters", "lid-1"), makeLid("Jan", "Peeters"), true],
-      ["different names without id", makeLid("Jan", "Peeters"), makeLid("An", "Peeters"), false],
-      ["two nameless entries without id do not match", makeLid("", ""), makeLid("", ""), false],
-      ["null first entry", null, makeLid("Jan", "Peeters", "lid-1"), false],
-      ["null second entry", makeLid("Jan", "Peeters", "lid-1"), null, false],
-    ])("%s -> %s", (_name, lidA, lidB, expected) => {
-      expect(Leden.isSame(lidA, lidB)).toBe(expected);
+      ["same string id", makeLid("Jan", "Peeters", "lid-1"), makeLid("Jan", "Peeters", "lid-1")],
+      ["same numeric id 0", makeLid("Jan", "Peeters", 0), makeLid("Jan", "Peeters", 0)],
+      ["matching name when neither has id", makeLid("Jan", "Peeters"), makeLid(" Jan ", "Peeters ")],
+      ["matching name when only one has id", makeLid("Jan", "Peeters", "lid-1"), makeLid("Jan", "Peeters")],
+    ])("returns true for %s", (_name, lidA, lidB) => {
+      expect(Leden.isSame(lidA, lidB)).toBe(true);
+    });
+
+    test.each([
+      ["same name but different ids", makeLid("Jan", "Peeters", "lid-1"), makeLid("Jan", "Peeters", "lid-99")],
+      ["numeric id 0 vs id 1", makeLid("Jan", "Peeters", 0), makeLid("Jan", "Peeters", 1)],
+      ["different names without id", makeLid("Jan", "Peeters"), makeLid("An", "Peeters")],
+      ["two nameless entries without id", makeLid("", ""), makeLid("", "")],
+      ["null first entry", null, makeLid("Jan", "Peeters", "lid-1")],
+      ["null second entry", makeLid("Jan", "Peeters", "lid-1"), null],
+    ])("returns false for %s", (_name, lidA, lidB) => {
+      expect(Leden.isSame(lidA, lidB)).toBe(false);
     });
   });
 });
