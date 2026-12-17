@@ -1,15 +1,15 @@
 /**
  * Memento Database functions for Forum Mortsel — Uitleningen.
  *
- * Requires: memento-utils.js, forummortsel/leden.js
+ * Requires: utils.js, forummortsel/leden.js
  */
 var Uitleningen = (function () {
   function effectiveDateIn(rawDateIn, refDate) {
-    var parsedIn = MementoUtils.toDate(rawDateIn);
+    var parsedIn = Utils.toDate(rawDateIn);
     if (!parsedIn) {
       return null;
     }
-    return refDate && MementoUtils.dayKey(parsedIn) > MementoUtils.dayKey(refDate) ? null : parsedIn;
+    return refDate && Utils.dayKey(parsedIn) > Utils.dayKey(refDate) ? null : parsedIn;
   }
 
   /**
@@ -24,15 +24,15 @@ var Uitleningen = (function () {
    * @returns {number}
    */
   function calculatePeriode(dateUit, dateIn, referenceDate) {
-    var start = MementoUtils.toDate(dateUit);
+    var start = Utils.toDate(dateUit);
     if (!start) {
       return 0;
     }
     var end;
-    if (MementoUtils.isUnset(dateIn)) {
-      end = MementoUtils.toDate(referenceDate) || new Date();
+    if (Utils.isUnset(dateIn)) {
+      end = Utils.toDate(referenceDate) || new Date();
     } else {
-      end = MementoUtils.toDate(dateIn);
+      end = Utils.toDate(dateIn);
       if (!end) {
         return 0;
       }
@@ -55,25 +55,25 @@ var Uitleningen = (function () {
     if (!Array.isArray(uitleningenEntries) || !lid) {
       return [];
     }
-    var targetKey = MementoUtils.dayKey(currentDate);
+    var targetKey = Utils.dayKey(currentDate);
     var found = [];
 
     for (var i = 0; i < uitleningenEntries.length; i++) {
       var uitlening = uitleningenEntries[i];
-      var uitlener = MementoUtils.firstLink(uitlening, "Jaarlid");
+      var uitlener = Utils.firstLink(uitlening, "Jaarlid");
       if (!uitlener || !Leden.isSame(lid, uitlener)) {
         continue;
       }
-      var uitKey = MementoUtils.dayKey(MementoUtils.safeField(uitlening, "Uit"));
+      var uitKey = Utils.dayKey(Utils.safeField(uitlening, "Uit"));
       if (targetKey !== null && uitKey !== null && uitKey > targetKey) {
         continue;
       }
-      var rawIn = MementoUtils.safeField(uitlening, "In");
-      if (MementoUtils.isUnset(rawIn)) {
+      var rawIn = Utils.safeField(uitlening, "In");
+      if (Utils.isUnset(rawIn)) {
         found.push(uitlening);
         continue;
       }
-      var inKey = MementoUtils.dayKey(rawIn);
+      var inKey = Utils.dayKey(rawIn);
       if (inKey !== null && targetKey !== null && inKey >= targetKey) {
         found.push(uitlening);
       }
@@ -92,19 +92,19 @@ var Uitleningen = (function () {
    * @returns {number}
    */
   function calculateBedrag(uitleningenEntries, tariefPerMaand, referenceDate) {
-    var rate = MementoUtils.toAmount(tariefPerMaand);
+    var rate = Utils.toAmount(tariefPerMaand);
     if (!Array.isArray(uitleningenEntries) || rate <= 0) {
       return 0;
     }
-    var refDate = MementoUtils.toDate(referenceDate);
+    var refDate = Utils.toDate(referenceDate);
     var bedrag = 0;
     for (var i = 0; i < uitleningenEntries.length; i++) {
-      var dateIn = effectiveDateIn(MementoUtils.safeField(uitleningenEntries[i], "In"), refDate);
+      var dateIn = effectiveDateIn(Utils.safeField(uitleningenEntries[i], "In"), refDate);
       if (dateIn) {
-        bedrag += calculatePeriode(MementoUtils.safeField(uitleningenEntries[i], "Uit"), dateIn) * rate;
+        bedrag += calculatePeriode(Utils.safeField(uitleningenEntries[i], "Uit"), dateIn) * rate;
       }
     }
-    return MementoUtils.roundCurrency(bedrag);
+    return Utils.roundCurrency(bedrag);
   }
 
   /**
@@ -121,7 +121,7 @@ var Uitleningen = (function () {
     if (!Array.isArray(uitleningenEntries) || uitleningenEntries.length === 0) {
       return "";
     }
-    var refDate = MementoUtils.toDate(referenceDate);
+    var refDate = Utils.toDate(referenceDate);
     var bedrag = calculateBedrag(uitleningenEntries, tariefPerMaand, refDate);
     var lines = [
       "Volgens Uitleningen te betalen: EUR " + bedrag.toFixed(2).replace(".", ","),
@@ -130,13 +130,13 @@ var Uitleningen = (function () {
 
     for (var i = 0; i < uitleningenEntries.length; i++) {
       var uitlening = uitleningenEntries[i];
-      var title = MementoUtils.cleanLine(MementoUtils.safeField(MementoUtils.firstLink(uitlening, "Spel"), "Title")) || "Onbekend spel";
-      var rawUit = MementoUtils.safeField(uitlening, "Uit");
+      var title = Utils.cleanLine(Utils.safeField(Utils.firstLink(uitlening, "Spel"), "Title")) || "Onbekend spel";
+      var rawUit = Utils.safeField(uitlening, "Uit");
       var status;
-      if (!MementoUtils.toDate(rawUit)) {
+      if (!Utils.toDate(rawUit)) {
         status = ", uitleendatum onbekend";
       } else {
-        var dateIn = effectiveDateIn(MementoUtils.safeField(uitlening, "In"), refDate);
+        var dateIn = effectiveDateIn(Utils.safeField(uitlening, "In"), refDate);
         var aantal = calculatePeriode(rawUit, dateIn, refDate);
         status = (dateIn ? ", teruggebracht na " : ", al uitgeleend voor ") + aantal + " maand(en)";
       }

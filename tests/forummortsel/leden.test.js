@@ -6,7 +6,7 @@ function makeLid(voornaam, naam, id = undefined) {
 }
 
 describe("functions/forummortsel/leden.js", () => {
-  const { Leden } = loadFunctions(["memento-utils.js", "forummortsel/leden.js"]);
+  const { Leden } = loadFunctions(["utils.js", "forummortsel/leden.js"]);
 
   describe("isSame", () => {
     test.each([

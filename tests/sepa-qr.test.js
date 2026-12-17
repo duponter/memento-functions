@@ -16,7 +16,7 @@ function expectedQr({ amount, message = "", houder = "Forum Mortsel vzw", iban =
 }
 
 describe("functions/sepa-qr.js", () => {
-  const { SepaQr } = loadFunctions(["memento-utils.js", "sepa-qr.js"]);
+  const { SepaQr } = loadFunctions(["utils.js", "sepa-qr.js"]);
 
   describe("createTransferQR", () => {
     test("creates EPC069-12 payload with normalized IBAN and no trailing newline", () => {

@@ -1,7 +1,7 @@
 /**
  * Memento Database functions for Forum Mortsel — Aanwezigheden.
  *
- * Requires: memento-utils.js, sepa-qr.js, forummortsel/uitleningen.js
+ * Requires: utils.js, sepa-qr.js, forummortsel/uitleningen.js
  * Docs: docs/forummortsel/aanwezigheden.md
  */
 var Aanwezigheden = (function () {
@@ -17,8 +17,8 @@ var Aanwezigheden = (function () {
 
   function buildTransferMessage(voornaam, naam, label, uitleningen) {
     var words = ["Forum Mortsel"];
-    var cleanLabel = MementoUtils.cleanLine(label);
-    var loanAmount = MementoUtils.roundCurrency(MementoUtils.toAmount(uitleningen));
+    var cleanLabel = Utils.cleanLine(label);
+    var loanAmount = Utils.roundCurrency(Utils.toAmount(uitleningen));
 
     if (loanAmount > 0) {
       if (cleanLabel) {
@@ -29,8 +29,8 @@ var Aanwezigheden = (function () {
       words.push(cleanLabel);
     }
 
-    var first = MementoUtils.cleanLine(voornaam);
-    var last = MementoUtils.cleanLine(naam);
+    var first = Utils.cleanLine(voornaam);
+    var last = Utils.cleanLine(naam);
     if (first) {
       words.push(first);
     }
@@ -56,7 +56,7 @@ var Aanwezigheden = (function () {
     if (!config || !tarieven || typeof tarieven !== "object") {
       return { bedrag: 0, label: "" };
     }
-    var bedrag = MementoUtils.roundCurrency(MementoUtils.toAmount(tarieven[config[0]]));
+    var bedrag = Utils.roundCurrency(Utils.toAmount(tarieven[config[0]]));
     return { bedrag: bedrag, label: bedrag > 0 ? config[1] : "" };
   }
 
@@ -73,7 +73,7 @@ var Aanwezigheden = (function () {
     if (UITLENING_TOEGESTAAN.indexOf(hoedanigheid) === -1) {
       return 0;
     }
-    return MementoUtils.roundCurrency(MementoUtils.toAmount(uitleningen));
+    return Utils.roundCurrency(Utils.toAmount(uitleningen));
   }
 
   /**
@@ -92,7 +92,7 @@ var Aanwezigheden = (function () {
   function createBetalingQR(voornaam, naam, hoedanigheid, uitleningen, tarieven, rekening) {
     var bijdrage = bijdrageForHoedanigheid(hoedanigheid, tarieven);
     var loanAmount = normalizeUitleningenBedrag(hoedanigheid, uitleningen);
-    var total = MementoUtils.roundCurrency(bijdrage.bedrag + loanAmount);
+    var total = Utils.roundCurrency(bijdrage.bedrag + loanAmount);
     return SepaQr.createTransferQR(
       total,
       buildTransferMessage(voornaam, naam, bijdrage.label, loanAmount),
@@ -114,21 +114,21 @@ var Aanwezigheden = (function () {
    * @returns {{ bijdrage: number, uitleningen: number, totaal: number, betaling: string, uitgeleendeSpellen: string }}
    */
   function calculateReadOnlyFields(entryObj, uitleningenEntries, tarieven, rekening, referenceDate) {
-    var hoedanigheid = MementoUtils.safeField(entryObj, "Hoedanigheid");
+    var hoedanigheid = Utils.safeField(entryObj, "Hoedanigheid");
     var bijdrage = bijdrageForHoedanigheid(hoedanigheid, tarieven);
-    var uitleningen = normalizeUitleningenBedrag(hoedanigheid, MementoUtils.safeField(entryObj, "Uitleningen"));
-    var totaal = MementoUtils.roundCurrency(bijdrage.bedrag + uitleningen);
+    var uitleningen = normalizeUitleningenBedrag(hoedanigheid, Utils.safeField(entryObj, "Uitleningen"));
+    var totaal = Utils.roundCurrency(bijdrage.bedrag + uitleningen);
 
-    var lid = MementoUtils.firstLink(entryObj, "Lid");
+    var lid = Utils.firstLink(entryObj, "Lid");
     var message = buildTransferMessage(
-      MementoUtils.safeField(lid, "Voornaam"),
-      MementoUtils.safeField(lid, "Naam"),
+      Utils.safeField(lid, "Voornaam"),
+      Utils.safeField(lid, "Naam"),
       bijdrage.label,
       uitleningen
     );
     var betaling = SepaQr.createTransferQR(totaal, message, rekening);
 
-    var datum = MementoUtils.toDate(MementoUtils.safeField(entryObj, "Datum")) || MementoUtils.toDate(referenceDate) || new Date();
+    var datum = Utils.toDate(Utils.safeField(entryObj, "Datum")) || Utils.toDate(referenceDate) || new Date();
     var lijst = Uitleningen.filterForLid(uitleningenEntries, lid, datum);
     var uitleningTarief = tarieven && typeof tarieven === "object" ? tarieven.uitlening : 0;
 

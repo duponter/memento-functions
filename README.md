@@ -88,7 +88,7 @@ import { evalFieldExpression, loadFunctions } from "../helpers/sandbox.js";
 
 describe("functions/forummortsel/aanwezigheden.js", () => {
   test("direct pure function call", () => {
-    const { Uitleningen } = loadFunctions(["memento-utils.js", "forummortsel/leden.js", "forummortsel/uitleningen.js"]);
+    const { Uitleningen } = loadFunctions(["utils.js", "forummortsel/leden.js", "forummortsel/uitleningen.js"]);
     expect(Uitleningen.calculatePeriode(new Date(2026, 0, 10), new Date(2026, 3, 17))).toBe(3);
   });
 
@@ -96,7 +96,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
     const result = evalFieldExpression(
       'Aanwezigheden.normalizeUitleningenBedrag(field("Hoedanigheid"), field("Uitleningen"));',
       {
-        functions: ["memento-utils.js", "sepa-qr.js", "forummortsel/leden.js", "forummortsel/uitleningen.js", "forummortsel/aanwezigheden.js"],
+        functions: ["utils.js", "sepa-qr.js", "forummortsel/leden.js", "forummortsel/uitleningen.js", "forummortsel/aanwezigheden.js"],
         fields: { Hoedanigheid: "Eénmalig", Uitleningen: 5 },
       }
     );

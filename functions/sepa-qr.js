@@ -1,7 +1,7 @@
 /**
  * Generic EPC069-12 SEPA Credit Transfer QR payload generator for Memento Database.
  *
- * Requires: memento-utils.js
+ * Requires: utils.js
  */
 var SepaQr = (function () {
   var EPC_MAX_AMOUNT = 999999999.99;
@@ -17,11 +17,11 @@ var SepaQr = (function () {
    * @returns {string}
    */
   function createTransferQR(amount, message, rekening) {
-    var rounded = MementoUtils.roundCurrency(MementoUtils.toAmount(amount));
+    var rounded = Utils.roundCurrency(Utils.toAmount(amount));
     if (rounded <= 0 || rounded > EPC_MAX_AMOUNT || !rekening || typeof rekening !== "object") {
       return "";
     }
-    var houder = MementoUtils.cleanLine(rekening.houder).slice(0, 70);
+    var houder = Utils.cleanLine(rekening.houder).slice(0, 70);
     var iban = typeof rekening.iban === "string" ? rekening.iban.replace(/\s+/g, "").toUpperCase() : "";
     var bic = typeof rekening.bic === "string" ? rekening.bic.replace(/\s+/g, "").toUpperCase() : "";
     if (!houder || !iban) {
@@ -39,7 +39,7 @@ var SepaQr = (function () {
       eur,
       "",
       "",
-      MementoUtils.cleanLine(message).slice(0, 140)
+      Utils.cleanLine(message).slice(0, 140)
     ];
     while (lines.length > 8 && lines[lines.length - 1] === "") {
       lines.pop();

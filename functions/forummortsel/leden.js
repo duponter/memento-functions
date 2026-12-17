@@ -1,7 +1,7 @@
 /**
  * Memento Database functions for Forum Mortsel — Leden.
  *
- * Requires: memento-utils.js
+ * Requires: utils.js
  */
 var Leden = (function () {
   /**
@@ -23,14 +23,14 @@ var Leden = (function () {
     if (hasIdA && hasIdB) {
       return String(lidA.id) === String(lidB.id);
     }
-    var firstA = MementoUtils.cleanLine(MementoUtils.safeField(lidA, "Voornaam"));
-    var lastA = MementoUtils.cleanLine(MementoUtils.safeField(lidA, "Naam"));
+    var firstA = Utils.cleanLine(Utils.safeField(lidA, "Voornaam"));
+    var lastA = Utils.cleanLine(Utils.safeField(lidA, "Naam"));
     if (!firstA && !lastA) {
       return false;
     }
     return (
-      firstA === MementoUtils.cleanLine(MementoUtils.safeField(lidB, "Voornaam")) &&
-      lastA === MementoUtils.cleanLine(MementoUtils.safeField(lidB, "Naam"))
+      firstA === Utils.cleanLine(Utils.safeField(lidB, "Voornaam")) &&
+      lastA === Utils.cleanLine(Utils.safeField(lidB, "Naam"))
     );
   }
 

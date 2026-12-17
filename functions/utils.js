@@ -3,12 +3,12 @@
  *
  * Requires: none
  */
-var MementoUtils = (function () {
+var Utils = (function () {
   /**
    * Safely reads a field from a Memento Entry object, returning null when missing.
    *
    * Execute script in real time: No
-   * @example MementoUtils.safeField(linkedEntry, "Naam");
+   * @example Utils.safeField(linkedEntry, "Naam");
    * @param {object|null} entryObj
    * @param {string} name
    * @returns {*}
@@ -25,7 +25,7 @@ var MementoUtils = (function () {
    * Returns the first Entry from a Link-to-Entry field, or null when empty.
    *
    * Execute script in real time: No
-   * @example MementoUtils.firstLink(entry(), "Lid");
+   * @example Utils.firstLink(entry(), "Lid");
    * @param {object|null} entryObj
    * @param {string} name
    * @returns {object|null}
@@ -41,7 +41,7 @@ var MementoUtils = (function () {
    * Collapses line breaks to spaces and trims a string; returns "" for non-strings.
    *
    * Execute script in real time: No
-   * @example MementoUtils.cleanLine(field("Naam"));
+   * @example Utils.cleanLine(field("Naam"));
    * @param {*} value
    * @returns {string}
    */
@@ -53,7 +53,7 @@ var MementoUtils = (function () {
    * Returns true when a Memento field value is null, undefined, or whitespace-only.
    *
    * Execute script in real time: No
-   * @example MementoUtils.isUnset(field("In"));
+   * @example Utils.isUnset(field("In"));
    * @param {*} value
    * @returns {boolean}
    */
@@ -65,7 +65,7 @@ var MementoUtils = (function () {
    * Rounds a number to 2 decimal places (currency precision).
    *
    * Execute script in real time: No
-   * @example MementoUtils.roundCurrency(0.1 + 0.2);
+   * @example Utils.roundCurrency(0.1 + 0.2);
    * @param {number} value
    * @returns {number}
    */
@@ -77,7 +77,7 @@ var MementoUtils = (function () {
    * Parses a non-negative finite number (including European comma decimals); returns 0 otherwise.
    *
    * Execute script in real time: No
-   * @example MementoUtils.toAmount(field("Bedrag"));
+   * @example Utils.toAmount(field("Bedrag"));
    * @param {number|string|null} value
    * @returns {number}
    */
@@ -104,7 +104,7 @@ var MementoUtils = (function () {
    * Parses a Date, timestamp, or date string (local time for YYYY-MM-DD); returns null when invalid.
    *
    * Execute script in real time: No
-   * @example MementoUtils.toDate(field("Datum"));
+   * @example Utils.toDate(field("Datum"));
    * @param {Date|string|number|null} value
    * @returns {Date|null}
    */
@@ -142,7 +142,7 @@ var MementoUtils = (function () {
    * Returns a comparable integer YYYYMMDD key for a Date's local calendar day, or null when invalid.
    *
    * Execute script in real time: No
-   * @example MementoUtils.dayKey(field("Datum"));
+   * @example Utils.dayKey(field("Datum"));
    * @param {Date|string|number|null} value
    * @returns {number|null}
    */

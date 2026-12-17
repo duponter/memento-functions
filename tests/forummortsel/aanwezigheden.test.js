@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { evalFieldExpression, loadFunctions, mockEntry } from "../helpers/sandbox.js";
 
 const SCRIPTS = [
-  "memento-utils.js",
+  "utils.js",
   "sepa-qr.js",
   "forummortsel/leden.js",
   "forummortsel/uitleningen.js",

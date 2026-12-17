@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { evalFieldExpression, loadFunctions, mockEntry } from "../helpers/sandbox.js";
 
-const SCRIPTS = ["memento-utils.js", "forummortsel/leden.js", "forummortsel/uitleningen.js"];
+const SCRIPTS = ["utils.js", "forummortsel/leden.js", "forummortsel/uitleningen.js"];
 const FIXED_NOW = new Date(2026, 5, 10, 20, 0, 0);
 const CLUBAVOND = new Date(2026, 3, 17, 20, 0, 0);
 
