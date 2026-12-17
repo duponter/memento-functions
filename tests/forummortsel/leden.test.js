@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { loadFunctions, mockEntry } from "../helpers/memento.js";
+import { loadFunctions, mockEntry } from "../helpers/sandbox.js";
 
 function makeLid(voornaam, naam, id = undefined) {
   return mockEntry({ Voornaam: voornaam, Naam: naam }, id);

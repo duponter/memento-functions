@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import vm from "node:vm";
-import { FUNCTIONS_DIR, REPO_ROOT, createMementoContext, loadFunctions } from "./helpers/memento.js";
+import { FUNCTIONS_DIR, REPO_ROOT, createMementoContext, loadFunctions } from "./helpers/sandbox.js";
 
 const REGEX_PRECEDING_KEYWORDS = new Set([
   "return",

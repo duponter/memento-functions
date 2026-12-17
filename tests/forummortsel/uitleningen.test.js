@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { evalFieldExpression, loadFunctions, mockEntry } from "../helpers/memento.js";
+import { evalFieldExpression, loadFunctions, mockEntry } from "../helpers/sandbox.js";
 
 const SCRIPTS = ["memento-utils.js", "forummortsel/leden.js", "forummortsel/uitleningen.js"];
 const FIXED_NOW = new Date(2026, 5, 10, 20, 0, 0);

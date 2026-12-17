@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { loadFunctions } from "./helpers/memento.js";
+import { loadFunctions } from "./helpers/sandbox.js";
 
 const DEFAULT_REKENING = {
   houder: "Forum Mortsel vzw",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { loadFunctions, mockEntry } from "./helpers/memento.js";
+import { loadFunctions, mockEntry } from "./helpers/sandbox.js";
 
 describe("functions/memento-utils.js", () => {
   const { MementoUtils } = loadFunctions("memento-utils.js");

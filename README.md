@@ -80,11 +80,11 @@ entry().set("Uitgeleende spellen", fields.uitgeleendeSpellen);
 
 1. Add generic libraries to `functions/<name>.js`, or library-specific files to `functions/<group>/<library>.js`.
 2. Write **strict ES5** exposing a single top-level `var <PascalCaseName> = { ... };` (or ES5 IIFE) namespace object with pure functions (no `const`/`let`, arrow functions, template literals, method shorthand, ES2015+ prototype methods, `import`/`export`, Node/Bun APIs, or bare Memento globals).
-3. Mirror the path in `tests/` and test using `loadFunctions` / `evalFieldExpression` from `tests/helpers/memento.js`:
+3. Mirror the path in `tests/` and test using `loadFunctions` / `evalFieldExpression` from `tests/helpers/sandbox.js`:
 
 ```js
 import { describe, expect, test } from "bun:test";
-import { evalFieldExpression, loadFunctions } from "../helpers/memento.js";
+import { evalFieldExpression, loadFunctions } from "../helpers/sandbox.js";
 
 describe("functions/forummortsel/aanwezigheden.js", () => {
   test("direct pure function call", () => {

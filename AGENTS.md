@@ -13,7 +13,7 @@ Repository guidelines for authoring and testing JavaScript libraries for **Memen
   - `functions/<name>.js` — Generic, cross-group utility libraries.
   - `functions/<group>/<library>.js` — Library-specific functions grouped by Memento Group, one file per Memento Library (e.g., `functions/forummortsel/aanwezigheden.js`).
 - `docs/` — Domain glossaries, business context, and feature specs per Memento Group (e.g., `docs/forummortsel/glossary.md`, `docs/forummortsel/aanwezigheid-wizard.md`).
-- `tests/` — Unit tests mirroring `functions/` (`tests/<name>.test.js`, `tests/<group>/<library>.test.js`), executed inside an isolated sandbox (`tests/helpers/memento.js`).
+- `tests/` — Unit tests mirroring `functions/` (`tests/<name>.test.js`, `tests/<group>/<library>.test.js`), executed inside an isolated sandbox (`tests/helpers/sandbox.js`).
 - `vendor/moment.min.js` — Vendored Moment.js for local testing of libraries that require Memento's built-in `moment.min.js`.
 
 ## Hard Constraints
@@ -47,7 +47,7 @@ Every file under `functions/` **must**:
 
 - Run `./test.sh` after every change.
 - Place all tests in `tests/` mirroring `functions/` — never inside `functions/`.
-- Load function files with `loadFunctions(...)` (and verify 1-line field calls with `evalFieldExpression(...)`) from `tests/helpers/memento.js`. Never import `functions/**/*.js` directly with ES `import`.
+- Load function files with `loadFunctions(...)` (and verify 1-line field calls with `evalFieldExpression(...)`) from `tests/helpers/sandbox.js`. Never import `functions/**/*.js` directly with ES `import`.
 - `withMoment` defaults to `false` (matching Memento's opt-in `moment.min.js`); pass `{ withMoment: true }` only when testing libraries that require `moment.min.js`.
 - For methods depending on current time (`moment()` or `new Date()`), always pass a deterministic `now` value to `loadFunctions` / `evalFieldExpression`.
 - Keep `tests/memento-compat.test.js` passing for all files under `functions/`.

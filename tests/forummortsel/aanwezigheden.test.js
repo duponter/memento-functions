@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { evalFieldExpression, loadFunctions, mockEntry } from "../helpers/memento.js";
+import { evalFieldExpression, loadFunctions, mockEntry } from "../helpers/sandbox.js";
 
 const SCRIPTS = [
   "memento-utils.js",
