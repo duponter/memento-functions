@@ -10,11 +10,11 @@ describe("functions/memento-utils.js", () => {
     });
 
     test.each([
-      ["missing field", mockEntry({}), "Naam"],
-      ["undefined field value", { field: () => undefined }, "Naam"],
-      ["null entry", null, "Naam"],
-      ["plain object without field()", {}, "Naam"],
-    ])("returns null for %s", (_name, entryObj, fieldName) => {
+      ["field is missing", mockEntry({}), "Naam"],
+      ["field value is undefined", { field: () => undefined }, "Naam"],
+      ["entry is null", null, "Naam"],
+      ["object has no field() method", {}, "Naam"],
+    ])("returns null when %s", (_name, entryObj, fieldName) => {
       expect(MementoUtils.safeField(entryObj, fieldName)).toBeNull();
     });
   });
@@ -26,23 +26,28 @@ describe("functions/memento-utils.js", () => {
     });
 
     test.each([
-      ["empty array", mockEntry({ Lid: [] })],
-      ["null value", mockEntry({ Lid: null })],
-      ["non-object array item", mockEntry({ Lid: ["not-an-entry"] })],
-      ["null entry", null],
-    ])("returns null for %s", (_name, entryObj) => {
+      ["link array is empty", mockEntry({ Lid: [] })],
+      ["link field is null", mockEntry({ Lid: null })],
+      ["linked item is not an object", mockEntry({ Lid: ["not-an-entry"] })],
+      ["entry is null", null],
+    ])("returns null when %s", (_name, entryObj) => {
       expect(MementoUtils.firstLink(entryObj, "Lid")).toBeNull();
     });
   });
 
   describe("cleanLine", () => {
     test.each([
-      ["trims whitespace", "  Jan  ", "Jan"],
-      ["collapses LF and CRLF to spaces", "Line 1\nLine 2\r\nLine 3", "Line 1 Line 2 Line 3"],
-      ["null returns empty string", null, ""],
-      ["number returns empty string", 42, ""],
+      ["trims surrounding whitespace", "  Jan  ", "Jan"],
+      ["collapses LF and CRLF into spaces", "Line 1\nLine 2\r\nLine 3", "Line 1 Line 2 Line 3"],
     ])("%s", (_name, input, expected) => {
       expect(MementoUtils.cleanLine(input)).toBe(expected);
+    });
+
+    test.each([
+      ["null", null],
+      ["number", 42],
+    ])("returns empty string for non-string %s", (_name, input) => {
+      expect(MementoUtils.cleanLine(input)).toBe("");
     });
   });
 
@@ -52,7 +57,7 @@ describe("functions/memento-utils.js", () => {
       ["undefined", undefined],
       ["empty string", ""],
       ["whitespace string", "   "],
-    ])("returns true for %s", (_name, input) => {
+    ])("%s is considered unset", (_name, input) => {
       expect(MementoUtils.isUnset(input)).toBe(true);
     });
 
@@ -60,17 +65,17 @@ describe("functions/memento-utils.js", () => {
       ["zero", 0],
       ["false", false],
       ["non-empty string", "x"],
-    ])("returns false for %s", (_name, input) => {
+    ])("%s is considered set", (_name, input) => {
       expect(MementoUtils.isUnset(input)).toBe(false);
     });
   });
 
   describe("roundCurrency", () => {
     test.each([
-      ["float addition drift", 0.1 + 0.2, 0.3],
-      ["rounds half up", 1.236, 1.24],
-      ["whole number", 12, 12],
-    ])("%s", (_name, input, expected) => {
+      ["float addition drift to 2 decimals", 0.1 + 0.2, 0.3],
+      ["half up to 2 decimals", 1.236, 1.24],
+      ["whole number unchanged", 12, 12],
+    ])("rounds %s", (_name, input, expected) => {
       expect(MementoUtils.roundCurrency(input)).toBe(expected);
     });
   });
@@ -97,7 +102,7 @@ describe("functions/memento-utils.js", () => {
       ["boolean", true],
       ["array", [3]],
       ["plain object", {}],
-    ])("returns 0 for %s", (_name, input) => {
+    ])("treats %s as 0", (_name, input) => {
       expect(MementoUtils.toAmount(input)).toBe(0);
     });
   });
@@ -123,7 +128,7 @@ describe("functions/memento-utils.js", () => {
       ["invalid ISO calendar date", "2026-02-30"],
       ["unparseable string", "not-a-date"],
       ["plain object", {}],
-    ])("returns null for %s", (_name, input) => {
+    ])("rejects %s as null", (_name, input) => {
       expect(MementoUtils.toDate(input)).toBeNull();
     });
   });
@@ -132,7 +137,7 @@ describe("functions/memento-utils.js", () => {
     test.each([
       ["Date instance", new Date(2026, 3, 17, 23, 59), 20260417],
       ["ISO date string", "2026-01-05", 20260105],
-    ])("returns YYYYMMDD key for %s", (_name, input, expected) => {
+    ])("computes YYYYMMDD key from %s", (_name, input, expected) => {
       expect(MementoUtils.dayKey(input)).toBe(expected);
     });
 

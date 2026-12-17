@@ -55,43 +55,53 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       ["Nieuw jaarlid", "Nieuw jaarlid", DEFAULT_TARIEVEN, { bedrag: 12, label: "Jaarlid" }],
       ["Nieuw jaarlid - familie", "Nieuw jaarlid - familie", DEFAULT_TARIEVEN, { bedrag: 18, label: "Jaarlid familie" }],
       ["Eénmalig", "Eénmalig", DEFAULT_TARIEVEN, { bedrag: 2, label: "Clubavond" }],
-      ["Eerste deelname (0 fee)", "Eerste deelname", DEFAULT_TARIEVEN, { bedrag: 0, label: "" }],
-      ["Jaarlid (0 fee)", "Jaarlid", DEFAULT_TARIEVEN, { bedrag: 0, label: "" }],
-      ["Jaarlid (non-zero fee)", "Jaarlid", { ...DEFAULT_TARIEVEN, jaarlid: 2 }, { bedrag: 2, label: "Clubavond jaarlid" }],
-      ["Eerste deelname (non-zero fee)", "Eerste deelname", { ...DEFAULT_TARIEVEN, nieuw: 1.5 }, { bedrag: 1.5, label: "Eerste clubavond" }],
-      ["configured fee 0 omits label", "Nieuw jaarlid", { ...DEFAULT_TARIEVEN, individueel: 0 }, { bedrag: 0, label: "" }],
-      ["comma decimal rate", "Eénmalig", { ...DEFAULT_TARIEVEN, bezoeker: "2,50" }, { bedrag: 2.5, label: "Clubavond" }],
-      ["unknown value", "Onbekend", DEFAULT_TARIEVEN, { bedrag: 0, label: "" }],
-      ["null hoedanigheid", null, DEFAULT_TARIEVEN, { bedrag: 0, label: "" }],
-      ["empty string", "", DEFAULT_TARIEVEN, { bedrag: 0, label: "" }],
-      ["null tarieven", "Nieuw jaarlid", null, { bedrag: 0, label: "" }],
-      ["negative fee", "Eénmalig", { bezoeker: -5 }, { bedrag: 0, label: "" }],
-    ])("%s", (_name, hoedanigheid, tarieven, expected) => {
+      ["Jaarlid with non-zero fee", "Jaarlid", { ...DEFAULT_TARIEVEN, jaarlid: 2 }, { bedrag: 2, label: "Clubavond jaarlid" }],
+      ["Eerste deelname with non-zero fee", "Eerste deelname", { ...DEFAULT_TARIEVEN, nieuw: 1.5 }, { bedrag: 1.5, label: "Eerste clubavond" }],
+      ["Eénmalig with comma-decimal rate", "Eénmalig", { ...DEFAULT_TARIEVEN, bezoeker: "2,50" }, { bedrag: 2.5, label: "Clubavond" }],
+    ])("calculates fee and label for %s", (_name, hoedanigheid, tarieven, expected) => {
       expect(Aanwezigheden.bijdrageForHoedanigheid(hoedanigheid, tarieven)).toEqual(expected);
+    });
+
+    test.each([
+      ["Eerste deelname has 0 fee", "Eerste deelname", DEFAULT_TARIEVEN],
+      ["Jaarlid has 0 fee", "Jaarlid", DEFAULT_TARIEVEN],
+      ["configured membership fee is 0", "Nieuw jaarlid", { ...DEFAULT_TARIEVEN, individueel: 0 }],
+      ["hoedanigheid is unknown", "Onbekend", DEFAULT_TARIEVEN],
+      ["hoedanigheid is null", null, DEFAULT_TARIEVEN],
+      ["hoedanigheid is empty", "", DEFAULT_TARIEVEN],
+      ["tarieven is null", "Nieuw jaarlid", null],
+      ["configured fee is negative", "Eénmalig", { bezoeker: -5 }],
+    ])("returns zero bijdrage with empty label when %s", (_name, hoedanigheid, tarieven) => {
+      expect(Aanwezigheden.bijdrageForHoedanigheid(hoedanigheid, tarieven)).toEqual({ bedrag: 0, label: "" });
     });
   });
 
   describe("normalizeUitleningenBedrag", () => {
     test.each([
-      ["Jaarlid integer", "Jaarlid", 3, 3],
-      ["Nieuw jaarlid dot-decimal string", "Nieuw jaarlid", " 2.5 ", 2.5],
-      ["Nieuw jaarlid - familie comma-decimal string", "Nieuw jaarlid - familie", "2,50", 2.5],
-      ["rounds to 2 decimals", "Jaarlid", 1.236, 1.24],
-      ["forces 0 for Eénmalig", "Eénmalig", 5, 0],
-      ["forces 0 for Eerste deelname", "Eerste deelname", 3, 0],
-      ["forces 0 for null hoedanigheid (allowlist)", null, 4, 0],
-      ["forces 0 for empty hoedanigheid (allowlist)", "", 4, 0],
-      ["forces 0 for typo hoedanigheid (allowlist)", "Eenmalig", 4, 0],
-      ["coerces empty/invalid amount to 0", "Jaarlid", "", 0],
-    ])("%s", (_name, hoedanigheid, rawValue, expected) => {
+      ["Jaarlid with integer amount", "Jaarlid", 3, 3],
+      ["Nieuw jaarlid with dot-decimal string", "Nieuw jaarlid", " 2.5 ", 2.5],
+      ["Nieuw jaarlid - familie with comma-decimal string", "Nieuw jaarlid - familie", "2,50", 2.5],
+      ["Jaarlid with amount rounded to 2 decimals", "Jaarlid", 1.236, 1.24],
+    ])("keeps normalized amount for %s", (_name, hoedanigheid, rawValue, expected) => {
       expect(Aanwezigheden.normalizeUitleningenBedrag(hoedanigheid, rawValue)).toBe(expected);
+    });
+
+    test.each([
+      ["hoedanigheid is Eénmalig", "Eénmalig", 5],
+      ["hoedanigheid is Eerste deelname", "Eerste deelname", 3],
+      ["hoedanigheid is null", null, 4],
+      ["hoedanigheid is empty", "", 4],
+      ["hoedanigheid is misspelled", "Eenmalig", 4],
+      ["amount is empty", "Jaarlid", ""],
+    ])("forces 0 when %s", (_name, hoedanigheid, rawValue) => {
+      expect(Aanwezigheden.normalizeUitleningenBedrag(hoedanigheid, rawValue)).toBe(0);
     });
   });
 
   describe("createBetalingQR", () => {
     test.each([
       [
-        "Nieuw jaarlid + uitleningen",
+        "Nieuw jaarlid with uitleningen",
         "Jan",
         "Peeters",
         "Nieuw jaarlid",
@@ -100,7 +110,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         expectedQr({ amount: "EUR15", message: "Forum Mortsel Jaarlid en Uitleningen Jan Peeters" }),
       ],
       [
-        "Nieuw jaarlid - familie only",
+        "Nieuw jaarlid - familie without uitleningen",
         "Jan",
         "Peeters",
         "Nieuw jaarlid - familie",
@@ -118,7 +128,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         expectedQr({ amount: "EUR3", message: "Forum Mortsel Uitleningen Jan Peeters" }),
       ],
       [
-        "Jaarlid with non-zero evening fee + loans",
+        "Jaarlid with non-zero evening fee and loans",
         "Jan",
         "Peeters",
         "Jaarlid",
@@ -127,7 +137,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         expectedQr({ amount: "EUR3", message: "Forum Mortsel Clubavond jaarlid en Uitleningen Jan Peeters" }),
       ],
       [
-        "Eénmalig ignores uitleningen",
+        "Eénmalig ignoring uitleningen",
         "An",
         "De Vries",
         "Eénmalig",
@@ -136,7 +146,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         expectedQr({ amount: "EUR2", message: "Forum Mortsel Clubavond An De Vries" }),
       ],
       [
-        "sub-cent uitleningen does not add Uitleningen to message",
+        "sub-cent uitleningen excluded from transfer message",
         "Jan",
         "Peeters",
         "Nieuw jaarlid",
@@ -145,7 +155,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         expectedQr({ amount: "EUR12", message: "Forum Mortsel Jaarlid Jan Peeters" }),
       ],
       [
-        "missing voornaam omits extra space",
+        "missing voornaam without extra spacing",
         null,
         "Peeters",
         "Eénmalig",
@@ -153,32 +163,20 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         DEFAULT_TARIEVEN,
         expectedQr({ amount: "EUR2", message: "Forum Mortsel Clubavond Peeters" }),
       ],
-      [
-        "Eerste deelname with 0 fee returns empty string",
-        "An",
-        "De Vries",
-        "Eerste deelname",
-        4,
-        DEFAULT_TARIEVEN,
-        "",
-      ],
-      [
-        "Jaarlid with 0 total returns empty string",
-        "Jan",
-        "Peeters",
-        "Jaarlid",
-        0,
-        DEFAULT_TARIEVEN,
-        "",
-      ],
-    ])("%s", (_name, voornaam, naam, hoedanigheid, uitleningen, tarieven, expected) => {
+    ])("generates QR for %s", (_name, voornaam, naam, hoedanigheid, uitleningen, tarieven, expected) => {
       expect(
         Aanwezigheden.createBetalingQR(voornaam, naam, hoedanigheid, uitleningen, tarieven, DEFAULT_REKENING)
       ).toBe(expected);
     });
 
-    test("returns empty string when rekening is incomplete", () => {
-      expect(Aanwezigheden.createBetalingQR("Jan", "Peeters", "Nieuw jaarlid", 0, DEFAULT_TARIEVEN, null)).toBe("");
+    test.each([
+      ["Eerste deelname has 0 fee (even with uitleningen input)", "An", "De Vries", "Eerste deelname", 4, DEFAULT_REKENING],
+      ["Jaarlid owes 0 total", "Jan", "Peeters", "Jaarlid", 0, DEFAULT_REKENING],
+      ["rekening is null", "Jan", "Peeters", "Nieuw jaarlid", 0, null],
+    ])("omits QR when %s", (_name, voornaam, naam, hoedanigheid, uitleningen, rekening) => {
+      expect(
+        Aanwezigheden.createBetalingQR(voornaam, naam, hoedanigheid, uitleningen, DEFAULT_TARIEVEN, rekening)
+      ).toBe("");
     });
   });
 

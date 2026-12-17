@@ -23,21 +23,26 @@ describe("functions/forummortsel/uitleningen.js", () => {
 
   describe("calculatePeriode", () => {
     test.each([
-      ["same month returns 0", new Date(2026, 3, 5), new Date(2026, 3, 25), null, 0],
-      ["multi-month same year", new Date(2026, 0, 15), new Date(2026, 3, 10), null, 3],
-      ["across year boundary", new Date(2025, 10, 20), new Date(2026, 1, 10), null, 3],
-      ["dateIn before dateUit clamped to 0", new Date(2026, 5, 10), new Date(2026, 3, 10), null, 0],
-      ["open loan uses explicit referenceDate", new Date(2026, 1, 14), null, new Date(2026, 3, 18), 2],
-      ["open loan falls back to fixed clock when referenceDate omitted", new Date(2026, 2, 10), null, undefined, 3],
-      ["accepts ISO date strings", "2025-12-12", "2026-03-14", null, 3],
-      ["accepts numeric timestamps", new Date(2026, 0, 10).getTime(), new Date(2026, 2, 10).getTime(), null, 2],
-      ["missing dateUit returns 0", null, new Date(2026, 3, 10), null, 0],
-      ["invalid Date instance returns 0", new Date(Number.NaN), new Date(2026, 3, 10), null, 0],
-      ["invalid ISO calendar dateUit returns 0", "2026-02-30", new Date(2026, 3, 10), null, 0],
-      ["malformed non-empty dateIn returns 0 instead of falling back to clock", new Date(2026, 0, 10), "not-a-date", new Date(2026, 5, 10), 0],
-      ["invalid ISO calendar dateIn returns 0", new Date(2026, 0, 10), "2026-02-30", new Date(2026, 5, 10), 0],
-    ])("%s", (_name, dateUit, dateIn, refDate, expected) => {
+      ["multi-month span in same year", new Date(2026, 0, 15), new Date(2026, 3, 10), null, 3],
+      ["span across year boundary", new Date(2025, 10, 20), new Date(2026, 1, 10), null, 3],
+      ["open loan using explicit referenceDate", new Date(2026, 1, 14), null, new Date(2026, 3, 18), 2],
+      ["open loan falling back to current clock", new Date(2026, 2, 10), null, undefined, 3],
+      ["ISO date strings", "2025-12-12", "2026-03-14", null, 3],
+      ["numeric timestamps", new Date(2026, 0, 10).getTime(), new Date(2026, 2, 10).getTime(), null, 2],
+    ])("counts calendar months for %s", (_name, dateUit, dateIn, refDate, expected) => {
       expect(Uitleningen.calculatePeriode(dateUit, dateIn, refDate)).toBe(expected);
+    });
+
+    test.each([
+      ["borrowed and returned in same month", new Date(2026, 3, 5), new Date(2026, 3, 25), null],
+      ["dateIn precedes dateUit", new Date(2026, 5, 10), new Date(2026, 3, 10), null],
+      ["dateUit is missing", null, new Date(2026, 3, 10), null],
+      ["dateUit is an invalid Date instance", new Date(Number.NaN), new Date(2026, 3, 10), null],
+      ["dateUit is an invalid ISO calendar date", "2026-02-30", new Date(2026, 3, 10), null],
+      ["dateIn is malformed (does not fall back to clock)", new Date(2026, 0, 10), "not-a-date", new Date(2026, 5, 10)],
+      ["dateIn is an invalid ISO calendar date", new Date(2026, 0, 10), "2026-02-30", new Date(2026, 5, 10)],
+    ])("returns 0 months when %s", (_name, dateUit, dateIn, refDate) => {
+      expect(Uitleningen.calculatePeriode(dateUit, dateIn, refDate)).toBe(0);
     });
   });
 
@@ -105,9 +110,9 @@ describe("functions/forummortsel/uitleningen.js", () => {
     });
 
     test.each([
-      ["null list", null, jan],
-      ["null lid", [openLoan], null],
-    ])("returns [] for %s", (_name, entries, lid) => {
+      ["entries list is null", null, jan],
+      ["lid is null", [openLoan], null],
+    ])("returns empty list when %s", (_name, entries, lid) => {
       expect(Uitleningen.filterForLid(entries, lid, CLUBAVOND)).toEqual([]);
     });
   });
@@ -126,13 +131,18 @@ describe("functions/forummortsel/uitleningen.js", () => {
       ["avoids floating-point drift (3 * 0.1)", [returned3Months], 0.1, undefined, 0.3],
       ["ignores loans returned after referenceDate (historical accuracy)", [returned3Months, returnedLater], 1, CLUBAVOND, 3],
       ["ignores negative period and missing Uit", [returned1Month, negativeLoan, missingUit], 1, CLUBAVOND, 1],
-      ["open-only list returns 0", [openLoan], 1, CLUBAVOND, 0],
-      ["empty list returns 0", [], 1, CLUBAVOND, 0],
-      ["null list returns 0", null, 1, CLUBAVOND, 0],
-      ["zero rate returns 0", [returned3Months], 0, CLUBAVOND, 0],
-      ["negative rate returns 0", [returned3Months], -1, CLUBAVOND, 0],
     ])("%s", (_name, entries, rate, refDate, expected) => {
       expect(Uitleningen.calculateBedrag(entries, rate, refDate)).toBe(expected);
+    });
+
+    test.each([
+      ["all loans are still open", [openLoan], 1],
+      ["entries list is empty", [], 1],
+      ["entries list is null", null, 1],
+      ["rate is 0", [returned3Months], 0],
+      ["rate is negative", [returned3Months], -1],
+    ])("returns 0 when %s", (_name, entries, rate) => {
+      expect(Uitleningen.calculateBedrag(entries, rate, CLUBAVOND)).toBe(0);
     });
   });
 
@@ -171,9 +181,9 @@ describe("functions/forummortsel/uitleningen.js", () => {
     });
 
     test.each([
-      ["empty array", []],
-      ["null", null],
-    ])("returns empty string for %s", (_name, entries) => {
+      ["entries list is empty", []],
+      ["entries list is null", null],
+    ])("returns empty summary when %s", (_name, entries) => {
       expect(Uitleningen.formatUitgeleendeSpellen(entries, 1, CLUBAVOND)).toBe("");
     });
   });

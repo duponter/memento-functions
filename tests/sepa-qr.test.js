@@ -68,17 +68,17 @@ describe("functions/sepa-qr.js", () => {
     });
 
     test.each([
-      ["zero amount", 0, DEFAULT_REKENING],
-      ["sub-cent positive amount rounding to 0", 0.004, DEFAULT_REKENING],
-      ["negative amount", -10, DEFAULT_REKENING],
-      ["amount exceeding EPC max", 1000000000, DEFAULT_REKENING],
-      ["null amount", null, DEFAULT_REKENING],
-      ["missing rekening", 10, null],
-      ["missing houder", 10, { iban: "BE68539007547034" }],
-      ["whitespace-only houder", 10, { houder: "   ", iban: "BE68539007547034" }],
-      ["missing iban", 10, { houder: "Forum Mortsel" }],
-      ["whitespace-only iban", 10, { houder: "Forum Mortsel", iban: "   " }],
-    ])("returns empty string for %s", (_name, amount, rekening) => {
+      ["amount is 0", 0, DEFAULT_REKENING],
+      ["sub-cent amount rounds to 0", 0.004, DEFAULT_REKENING],
+      ["amount is negative", -10, DEFAULT_REKENING],
+      ["amount exceeds EPC maximum", 1000000000, DEFAULT_REKENING],
+      ["amount is null", null, DEFAULT_REKENING],
+      ["rekening is null", 10, null],
+      ["houder is missing", 10, { iban: "BE68539007547034" }],
+      ["houder is whitespace-only", 10, { houder: "   ", iban: "BE68539007547034" }],
+      ["iban is missing", 10, { houder: "Forum Mortsel" }],
+      ["iban is whitespace-only", 10, { houder: "Forum Mortsel", iban: "   " }],
+    ])("omits QR payload when %s", (_name, amount, rekening) => {
       expect(SepaQr.createTransferQR(amount, "Msg", rekening)).toBe("");
     });
   });
