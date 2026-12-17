@@ -2,6 +2,7 @@
  * Memento Database functions for Forum Mortsel — Uitleningen.
  *
  * Requires: utils.js, forummortsel/leden.js
+ * Docs: docs/forummortsel/uitleningen.md
  */
 var Uitleningen = (function () {
   function effectiveDateIn(rawDateIn, refDate) {
@@ -145,10 +146,46 @@ var Uitleningen = (function () {
     return lines.join("\n");
   }
 
+  /**
+   * Resolves synchronization between "In" (return date) and "Teruggebracht" ("Ja"/"Nee")
+   * when toggling "Teruggebracht" from the Memento list view.
+   * Falls back to current date when setting "In" and referenceDate is unset.
+   *
+   * Execute script in real time: Yes
+   * @example Uitleningen.switchTeruggebracht(entry().field("In"), entry().field("Teruggebracht"));
+   * @param {Date|string|number|null} dateIn
+   * @param {string|null} teruggebracht
+   * @param {Date|string|number|null} [referenceDate]
+   * @returns {{ changed: boolean, field: string|null, value: Date|string|null, message: string }}
+   */
+  function switchTeruggebracht(dateIn, teruggebracht, referenceDate) {
+    if (Utils.toDate(dateIn)) {
+      if (teruggebracht === "Nee") {
+        return {
+          changed: true,
+          field: "Teruggebracht",
+          value: "Ja",
+          message: "Zet teruggebracht manueel op 'Nee' en maak de datum van terugbrenging expliciet leeg om een terugbrenging ongedaan te maken."
+        };
+      }
+      return { changed: false, field: null, value: null, message: "" };
+    }
+    if (teruggebracht === "Ja") {
+      return {
+        changed: true,
+        field: "In",
+        value: Utils.toDate(referenceDate) || new Date(),
+        message: "Teruggebracht werd op 'Ja' gezet, waardoor de datum van terugbrenging automatisch wordt gezet op vandaag."
+      };
+    }
+    return { changed: false, field: null, value: null, message: "" };
+  }
+
   return {
     calculatePeriode: calculatePeriode,
     filterForLid: filterForLid,
     calculateBedrag: calculateBedrag,
-    formatUitgeleendeSpellen: formatUitgeleendeSpellen
+    formatUitgeleendeSpellen: formatUitgeleendeSpellen,
+    switchTeruggebracht: switchTeruggebracht
   };
 })();

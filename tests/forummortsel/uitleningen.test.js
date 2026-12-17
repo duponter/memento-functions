@@ -188,6 +188,71 @@ describe("functions/forummortsel/uitleningen.js", () => {
     });
   });
 
+  describe("switchTeruggebracht", () => {
+    const REVERT_MESSAGE =
+      "Zet teruggebracht manueel op 'Nee' en maak de datum van terugbrenging expliciet leeg om een terugbrenging ongedaan te maken.";
+    const SET_TODAY_MESSAGE =
+      "Teruggebracht werd op 'Ja' gezet, waardoor de datum van terugbrenging automatisch wordt gezet op vandaag.";
+    const NO_CHANGE = { changed: false, field: null, value: null, message: "" };
+
+    test.each([
+      ["Date instance", new Date(2026, 3, 17)],
+      ["ISO date string", "2026-04-17"],
+      ["numeric timestamp", new Date(2026, 3, 17).getTime()],
+    ])("reverts Teruggebracht to 'Ja' when In is set (%s) and Teruggebracht is 'Nee'", (_name, dateIn) => {
+      expect(Uitleningen.switchTeruggebracht(dateIn, "Nee")).toEqual({
+        changed: true,
+        field: "Teruggebracht",
+        value: "Ja",
+        message: REVERT_MESSAGE,
+      });
+    });
+
+    test.each([
+      ["null", null],
+      ["undefined", undefined],
+      ["empty string", ""],
+      ["whitespace string", "   "],
+      ["invalid Date instance", new Date(Number.NaN)],
+      ["malformed date string", "not-a-date"],
+    ])("sets In to current clock when In is %s and Teruggebracht is 'Ja'", (_name, dateIn) => {
+      const result = Uitleningen.switchTeruggebracht(dateIn, "Ja");
+      expect(result.changed).toBe(true);
+      expect(result.field).toBe("In");
+      expect(result.value.getTime()).toBe(FIXED_NOW.getTime());
+      expect(result.message).toBe(SET_TODAY_MESSAGE);
+    });
+
+    test("uses explicit referenceDate when In is unset and Teruggebracht is 'Ja'", () => {
+      const result = Uitleningen.switchTeruggebracht(null, "Ja", CLUBAVOND);
+      expect(result.changed).toBe(true);
+      expect(result.field).toBe("In");
+      expect(result.value.getTime()).toBe(CLUBAVOND.getTime());
+      expect(result.message).toBe(SET_TODAY_MESSAGE);
+    });
+
+    test("falls back to current clock when referenceDate is invalid", () => {
+      const result = Uitleningen.switchTeruggebracht(null, "Ja", "not-a-date");
+      expect(result.changed).toBe(true);
+      expect(result.field).toBe("In");
+      expect(result.value.getTime()).toBe(FIXED_NOW.getTime());
+      expect(result.message).toBe(SET_TODAY_MESSAGE);
+    });
+
+    test.each([
+      ["In is set and Teruggebracht is 'Ja'", new Date(2026, 3, 17), "Ja"],
+      ["In is set and Teruggebracht is null", new Date(2026, 3, 17), null],
+      ["In is set and Teruggebracht is empty", new Date(2026, 3, 17), ""],
+      ["In is set and Teruggebracht is unknown", new Date(2026, 3, 17), "Onbekend"],
+      ["In is unset and Teruggebracht is 'Nee'", null, "Nee"],
+      ["In is unset and Teruggebracht is null", null, null],
+      ["In is unset and Teruggebracht is empty", "", ""],
+      ["In is unset and Teruggebracht is unknown", null, "Onbekend"],
+    ])("returns no change when %s", (_name, dateIn, teruggebracht) => {
+      expect(Uitleningen.switchTeruggebracht(dateIn, teruggebracht)).toEqual(NO_CHANGE);
+    });
+  });
+
   describe("Memento JavaScript Field integration", () => {
     test("evaluates time-dependent calculatePeriode expression deterministically", () => {
       const result = evalFieldExpression('Uitleningen.calculatePeriode(field("Uit"), field("In"));', {
@@ -196,6 +261,20 @@ describe("functions/forummortsel/uitleningen.js", () => {
         fields: { Uit: new Date(2026, 2, 10) },
       });
       expect(result).toBe(3);
+    });
+
+    test("evaluates switchTeruggebracht deterministically against fixed clock", () => {
+      const result = evalFieldExpression(
+        'Uitleningen.switchTeruggebracht(field("In"), field("Teruggebracht"));',
+        {
+          functions: SCRIPTS,
+          now: FIXED_NOW,
+          fields: { In: null, Teruggebracht: "Ja" },
+        }
+      );
+      expect(result.changed).toBe(true);
+      expect(result.field).toBe("In");
+      expect(result.value.getTime()).toBe(FIXED_NOW.getTime());
     });
   });
 });
