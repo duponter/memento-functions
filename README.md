@@ -88,15 +88,15 @@ import { evalFieldExpression, loadFunctions } from "../helpers/memento.js";
 
 describe("functions/forummortsel/aanwezigheden.js", () => {
   test("direct pure function call", () => {
-    const { Aanwezigheden } = loadFunctions("forummortsel/aanwezigheden.js");
-    expect(Aanwezigheden.calculatePeriode(new Date(2026, 0, 10), new Date(2026, 3, 17))).toBe(3);
+    const { Uitleningen } = loadFunctions(["memento-utils.js", "forummortsel/leden.js", "forummortsel/uitleningen.js"]);
+    expect(Uitleningen.calculatePeriode(new Date(2026, 0, 10), new Date(2026, 3, 17))).toBe(3);
   });
 
   test("1-line Memento JavaScript Field expression", () => {
     const result = evalFieldExpression(
       'Aanwezigheden.normalizeUitleningenBedrag(field("Hoedanigheid"), field("Uitleningen"));',
       {
-        functions: ["forummortsel/aanwezigheden.js"],
+        functions: ["memento-utils.js", "sepa-qr.js", "forummortsel/leden.js", "forummortsel/uitleningen.js", "forummortsel/aanwezigheden.js"],
         fields: { Hoedanigheid: "Eénmalig", Uitleningen: 5 },
       }
     );

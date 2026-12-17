@@ -11,8 +11,10 @@
 In de library **`Aanwezigheden`** (onder **Scripts**):
 
 1. **JavaScript Libraries → Repositories:**
-   - Voeg `github.com/duponter/memento-functions/functions/forummortsel` toe en selecteer **`aanwezigheden.js`**.
+   - Voeg `github.com/duponter/memento-functions/functions` toe en selecteer **`memento-utils.js`** en **`sepa-qr.js`**.
+   - Voeg `github.com/duponter/memento-functions/functions/forummortsel` toe en selecteer **`leden.js`**, **`uitleningen.js`** en **`aanwezigheden.js`**.
    - `moment.min.js` hoeft **niet** aangevinkt te worden.
+   - *(Tip: koppel deze 5 libraries éénmaal aan het **Shared Script** hieronder, zodat de triggers ze niet hoeven te herhalen.)*
 2. **Permissions → Library Access:**
    - Geef leestoegang tot **`Uitleningen`** (voor `libByName("Uitleningen").entries()`).
 

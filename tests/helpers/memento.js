@@ -149,3 +149,26 @@ export function evalFieldExpression(
   const ctx = createMementoContext({ withMoment, now, fields, functions });
   return vm.runInContext(expression, ctx, { filename: "<memento-field>" });
 }
+
+/**
+ * Creates a minimal read-only Memento Entry mock matching `field()` null-normalization semantics.
+ *
+ * @param {Record<string, unknown>} [initialFields]
+ * @param {string|number} [id]
+ */
+export function mockEntry(initialFields = {}, id = undefined) {
+  const store = { ...initialFields };
+  const entry = {
+    field(name) {
+      if (!Object.prototype.hasOwnProperty.call(store, name)) {
+        return null;
+      }
+      const value = store[name];
+      return value === undefined ? null : value;
+    },
+  };
+  if (id !== undefined) {
+    entry.id = id;
+  }
+  return entry;
+}

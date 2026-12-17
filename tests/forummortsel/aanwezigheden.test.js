@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { evalFieldExpression, loadFunctions } from "../helpers/memento.js";
+import { evalFieldExpression, loadFunctions, mockEntry } from "../helpers/memento.js";
 
-const SCRIPT = "forummortsel/aanwezigheden.js";
+const SCRIPTS = [
+  "memento-utils.js",
+  "sepa-qr.js",
+  "forummortsel/leden.js",
+  "forummortsel/uitleningen.js",
+  "forummortsel/aanwezigheden.js",
+];
 const FIXED_NOW = new Date(2026, 5, 10, 20, 0, 0);
 const CLUBAVOND = new Date(2026, 3, 17, 20, 0, 0);
 
@@ -19,23 +25,6 @@ const DEFAULT_REKENING = {
   iban: "BE68 5390 0754 7034",
   bic: "",
 };
-
-function mockEntry(initialFields = {}, id = undefined) {
-  const store = { ...initialFields };
-  const entry = {
-    field(name) {
-      if (!Object.prototype.hasOwnProperty.call(store, name)) {
-        return null;
-      }
-      const value = store[name];
-      return value === undefined ? null : value;
-    },
-  };
-  if (id !== undefined) {
-    entry.id = id;
-  }
-  return entry;
-}
 
 function makeLid(voornaam, naam, id = undefined) {
   return mockEntry({ Voornaam: voornaam, Naam: naam }, id);
@@ -59,7 +48,7 @@ function expectedQr({ amount, message = "", houder = "Forum Mortsel vzw", iban =
 }
 
 describe("functions/forummortsel/aanwezigheden.js", () => {
-  const { Aanwezigheden } = loadFunctions(SCRIPT, { now: FIXED_NOW });
+  const { Aanwezigheden } = loadFunctions(SCRIPTS, { now: FIXED_NOW });
 
   describe("bijdrageForHoedanigheid", () => {
     test.each([
@@ -88,89 +77,14 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       ["Nieuw jaarlid dot-decimal string", "Nieuw jaarlid", " 2.5 ", 2.5],
       ["Nieuw jaarlid - familie comma-decimal string", "Nieuw jaarlid - familie", "2,50", 2.5],
       ["rounds to 2 decimals", "Jaarlid", 1.236, 1.24],
-      ["zero string", "Jaarlid", "0", 0],
       ["forces 0 for Eénmalig", "Eénmalig", 5, 0],
       ["forces 0 for Eerste deelname", "Eerste deelname", 3, 0],
       ["forces 0 for null hoedanigheid (allowlist)", null, 4, 0],
       ["forces 0 for empty hoedanigheid (allowlist)", "", 4, 0],
       ["forces 0 for typo hoedanigheid (allowlist)", "Eenmalig", 4, 0],
-      ["coerces null to 0", "Jaarlid", null, 0],
-      ["coerces undefined to 0", "Jaarlid", undefined, 0],
-      ["coerces empty string to 0", "Jaarlid", "", 0],
-      ["coerces whitespace to 0", "Jaarlid", "   ", 0],
-      ["coerces negative number to 0", "Jaarlid", -4, 0],
-      ["coerces NaN to 0", "Jaarlid", Number.NaN, 0],
-      ["coerces Infinity to 0", "Jaarlid", Number.POSITIVE_INFINITY, 0],
-      ["coerces non-numeric string to 0", "Jaarlid", "abc", 0],
-      ["coerces boolean to 0", "Jaarlid", true, 0],
-      ["coerces array to 0", "Jaarlid", [3], 0],
-      ["coerces object to 0", "Jaarlid", {}, 0],
+      ["coerces empty/invalid amount to 0", "Jaarlid", "", 0],
     ])("%s", (_name, hoedanigheid, rawValue, expected) => {
       expect(Aanwezigheden.normalizeUitleningenBedrag(hoedanigheid, rawValue)).toBe(expected);
-    });
-  });
-
-  describe("createTransferQR", () => {
-    test("creates EPC069-12 payload with normalized IBAN and no trailing newline", () => {
-      expect(
-        Aanwezigheden.createTransferQR(12, "Forum Mortsel Jaarlid Jan Peeters", DEFAULT_REKENING)
-      ).toBe(
-        expectedQr({
-          amount: "EUR12",
-          message: "Forum Mortsel Jaarlid Jan Peeters",
-        })
-      );
-    });
-
-    test("omits trailing empty optional lines when message is empty", () => {
-      expect(Aanwezigheden.createTransferQR(5, "", DEFAULT_REKENING)).toBe(
-        expectedQr({ amount: "EUR5" })
-      );
-    });
-
-    test("normalizes BIC, formats fractional euros to 2 decimals, and collapses newlines", () => {
-      const rekeningWithBic = {
-        houder: "Forum\nMortsel",
-        iban: "be68 5390 0754 7034",
-        bic: " bbrube bb ",
-      };
-      expect(Aanwezigheden.createTransferQR(0.1 + 0.2 + 2, "Test\nLine", rekeningWithBic)).toBe(
-        expectedQr({
-          amount: "EUR2.30",
-          message: "Test Line",
-          houder: "Forum Mortsel",
-          bic: "BBRUBEBB",
-        })
-      );
-    });
-
-    test("rounds 1.999 to EUR2 and truncates houder (70) and message (140) to EPC069-12 limits", () => {
-      const longHouder = "H".repeat(90);
-      const longMessage = "M".repeat(160);
-      expect(
-        Aanwezigheden.createTransferQR(1.999, longMessage, { houder: longHouder, iban: "BE68539007547034" })
-      ).toBe(
-        expectedQr({
-          amount: "EUR2",
-          houder: "H".repeat(70),
-          message: "M".repeat(140),
-        })
-      );
-    });
-
-    test.each([
-      ["zero amount", 0, DEFAULT_REKENING],
-      ["sub-cent positive amount rounding to 0", 0.004, DEFAULT_REKENING],
-      ["negative amount", -10, DEFAULT_REKENING],
-      ["amount exceeding EPC max", 1000000000, DEFAULT_REKENING],
-      ["null amount", null, DEFAULT_REKENING],
-      ["missing rekening", 10, null],
-      ["missing houder", 10, { iban: "BE68539007547034" }],
-      ["whitespace-only houder", 10, { houder: "   ", iban: "BE68539007547034" }],
-      ["missing iban", 10, { houder: "Forum Mortsel" }],
-      ["whitespace-only iban", 10, { houder: "Forum Mortsel", iban: "   " }],
-    ])("returns empty string for %s", (_name, amount, rekening) => {
-      expect(Aanwezigheden.createTransferQR(amount, "Msg", rekening)).toBe("");
     });
   });
 
@@ -268,181 +182,6 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
     });
   });
 
-  describe("calculatePeriode", () => {
-    test.each([
-      ["same month returns 0", new Date(2026, 3, 5), new Date(2026, 3, 25), null, 0],
-      ["multi-month same year", new Date(2026, 0, 15), new Date(2026, 3, 10), null, 3],
-      ["across year boundary", new Date(2025, 10, 20), new Date(2026, 1, 10), null, 3],
-      ["dateIn before dateUit clamped to 0", new Date(2026, 5, 10), new Date(2026, 3, 10), null, 0],
-      ["open loan uses explicit referenceDate", new Date(2026, 1, 14), null, new Date(2026, 3, 18), 2],
-      ["open loan falls back to fixed clock when referenceDate omitted", new Date(2026, 2, 10), null, undefined, 3],
-      ["accepts ISO date strings", "2025-12-12", "2026-03-14", null, 3],
-      ["accepts numeric timestamps", new Date(2026, 0, 10).getTime(), new Date(2026, 2, 10).getTime(), null, 2],
-      ["missing dateUit returns 0", null, new Date(2026, 3, 10), null, 0],
-      ["invalid Date instance returns 0", new Date(Number.NaN), new Date(2026, 3, 10), null, 0],
-      ["invalid ISO calendar dateUit returns 0", "2026-02-30", new Date(2026, 3, 10), null, 0],
-      ["malformed non-empty dateIn returns 0 instead of falling back to clock", new Date(2026, 0, 10), "not-a-date", new Date(2026, 5, 10), 0],
-      ["invalid ISO calendar dateIn returns 0", new Date(2026, 0, 10), "2026-02-30", new Date(2026, 5, 10), 0],
-    ])("%s", (_name, dateUit, dateIn, refDate, expected) => {
-      expect(Aanwezigheden.calculatePeriode(dateUit, dateIn, refDate)).toBe(expected);
-    });
-  });
-
-  describe("filterUitleningen", () => {
-    const jan = makeLid("Jan", "Peeters", "lid-1");
-    const janOtherId = makeLid("Jan", "Peeters", "lid-99");
-    const an = makeLid("An", "De Vries", "lid-2");
-
-    const openLoan = makeLoan({ lid: jan, title: "Catan", uit: new Date(2026, 1, 14) });
-    const returnedOnClubavond = makeLoan({
-      lid: jan,
-      title: "Wingspan",
-      uit: new Date(2026, 0, 10),
-      returned: new Date(2026, 3, 17, 19, 30),
-    });
-    const returnedAfterClubavond = makeLoan({
-      lid: jan,
-      title: "Ticket to Ride",
-      uit: new Date(2026, 1, 14),
-      returned: new Date(2026, 4, 15),
-    });
-    const startedAfterClubavond = makeLoan({
-      lid: jan,
-      title: "Dune",
-      uit: new Date(2026, 4, 15),
-    });
-    const returnedEarlier = makeLoan({
-      lid: jan,
-      title: "Azul",
-      uit: new Date(2025, 11, 12),
-      returned: new Date(2026, 2, 13),
-    });
-    const malformedReturn = makeLoan({
-      lid: jan,
-      title: "Broken",
-      uit: new Date(2026, 1, 14),
-      returned: "not-a-date",
-    });
-    const otherMemberLoan = makeLoan({ lid: an, title: "Carcassonne", uit: new Date(2026, 2, 13) });
-    const sameNameOtherIdLoan = makeLoan({ lid: janOtherId, title: "Terraforming Mars", uit: new Date(2026, 2, 13) });
-    const brokenLoan = makeLoan({ lid: null, uit: null });
-
-    test("includes loans open on, returned on, or returned after currentDate; excludes earlier returns and later starts", () => {
-      const result = Aanwezigheden.filterUitleningen(
-        [
-          openLoan,
-          returnedOnClubavond,
-          returnedAfterClubavond,
-          startedAfterClubavond,
-          returnedEarlier,
-          malformedReturn,
-          otherMemberLoan,
-          sameNameOtherIdLoan,
-          brokenLoan,
-        ],
-        jan,
-        CLUBAVOND
-      );
-      expect(result).toEqual([openLoan, returnedOnClubavond, returnedAfterClubavond]);
-    });
-
-    test("matches numeric id 0 strictly", () => {
-      const lidZero = makeLid("Jan", "Peeters", 0);
-      const loanZero = makeLoan({ lid: makeLid("Jan", "Peeters", 0), title: "Catan", uit: new Date(2026, 1, 14) });
-      const loanOne = makeLoan({ lid: makeLid("Jan", "Peeters", 1), title: "Azul", uit: new Date(2026, 1, 14) });
-      expect(Aanwezigheden.filterUitleningen([loanZero, loanOne], lidZero, CLUBAVOND)).toEqual([loanZero]);
-    });
-
-    test("falls back to Voornaam + Naam when only one or neither entry has an id", () => {
-      const lidNoId = makeLid("Jan", "Peeters");
-      const loanWithId = makeLoan({ lid: jan, title: "Catan", uit: new Date(2026, 2, 13) });
-      expect(Aanwezigheden.filterUitleningen([loanWithId], lidNoId, CLUBAVOND)).toEqual([loanWithId]);
-    });
-
-    test("returns only open loans when currentDate is null", () => {
-      expect(Aanwezigheden.filterUitleningen([openLoan, returnedOnClubavond], jan, null)).toEqual([openLoan]);
-    });
-
-    test("does not match two nameless entries without ids", () => {
-      const nameless = makeLid("", "");
-      const namelessLoan = makeLoan({ lid: makeLid("", ""), title: "Catan", uit: new Date(2026, 1, 14) });
-      expect(Aanwezigheden.filterUitleningen([namelessLoan], nameless, CLUBAVOND)).toEqual([]);
-    });
-
-    test.each([
-      ["null list", null, jan],
-      ["null lid", [openLoan], null],
-    ])("returns [] for %s", (_name, entries, lid) => {
-      expect(Aanwezigheden.filterUitleningen(entries, lid, CLUBAVOND)).toEqual([]);
-    });
-  });
-
-  describe("calculateUitleningenBedrag", () => {
-    const returned3Months = makeLoan({ uit: new Date(2026, 0, 10), returned: new Date(2026, 3, 17) });
-    const returned1Month = makeLoan({ uit: new Date(2026, 2, 13), returned: new Date(2026, 3, 17) });
-    const returnedLater = makeLoan({ uit: new Date(2026, 1, 14), returned: new Date(2026, 4, 15) });
-    const openLoan = makeLoan({ uit: new Date(2025, 11, 12) });
-    const negativeLoan = makeLoan({ uit: new Date(2026, 4, 10), returned: new Date(2026, 3, 17) });
-    const missingUit = makeLoan({ uit: null, returned: new Date(2026, 3, 17) });
-
-    test.each([
-      ["sums returned loans at EUR 1/month and ignores open loans", [returned3Months, returned1Month, openLoan], 1, undefined, 4],
-      ["applies decimal rate cleanly", [returned3Months, returned1Month], 1.5, undefined, 6],
-      ["avoids floating-point drift (3 * 0.1)", [returned3Months], 0.1, undefined, 0.3],
-      ["ignores loans returned after referenceDate (historical accuracy)", [returned3Months, returnedLater], 1, CLUBAVOND, 3],
-      ["ignores negative period and missing Uit", [returned1Month, negativeLoan, missingUit], 1, CLUBAVOND, 1],
-      ["open-only list returns 0", [openLoan], 1, CLUBAVOND, 0],
-      ["empty list returns 0", [], 1, CLUBAVOND, 0],
-      ["null list returns 0", null, 1, CLUBAVOND, 0],
-      ["zero rate returns 0", [returned3Months], 0, CLUBAVOND, 0],
-      ["negative rate returns 0", [returned3Months], -1, CLUBAVOND, 0],
-    ])("%s", (_name, entries, rate, refDate, expected) => {
-      expect(Aanwezigheden.calculateUitleningenBedrag(entries, rate, refDate)).toBe(expected);
-    });
-  });
-
-  describe("formatUitgeleendeSpellen", () => {
-    test("formats returned, open, future-returned (treated as open on referenceDate), missing-title, and missing-Uit loans", () => {
-      const loans = [
-        makeLoan({ title: "Wingspan", uit: new Date(2026, 0, 10), returned: new Date(2026, 3, 17) }),
-        makeLoan({ title: "Catan", uit: new Date(2026, 1, 14) }),
-        makeLoan({ title: "Ticket to Ride", uit: new Date(2026, 1, 14), returned: new Date(2026, 4, 15) }),
-        makeLoan({ uit: new Date(2026, 2, 13) }),
-        makeLoan({ title: "Azul", uit: null }),
-      ];
-
-      expect(Aanwezigheden.formatUitgeleendeSpellen(loans, 1.5, CLUBAVOND)).toBe(
-        [
-          "Volgens Uitleningen te betalen: EUR 4,50",
-          "Overzicht uitleningen:",
-          "1) Wingspan, teruggebracht na 3 maand(en)",
-          "2) Catan, al uitgeleend voor 2 maand(en)",
-          "3) Ticket to Ride, al uitgeleend voor 2 maand(en)",
-          "4) Onbekend spel, al uitgeleend voor 1 maand(en)",
-          "5) Azul, uitleendatum onbekend",
-        ].join("\n")
-      );
-    });
-
-    test("formats open-only loans with EUR 0,00 payable", () => {
-      const loans = [makeLoan({ title: "Catan", uit: new Date(2026, 1, 14) })];
-      expect(Aanwezigheden.formatUitgeleendeSpellen(loans, 1, CLUBAVOND)).toBe(
-        [
-          "Volgens Uitleningen te betalen: EUR 0,00",
-          "Overzicht uitleningen:",
-          "1) Catan, al uitgeleend voor 2 maand(en)",
-        ].join("\n")
-      );
-    });
-
-    test.each([
-      ["empty array", []],
-      ["null", null],
-    ])("returns empty string for %s", (_name, entries) => {
-      expect(Aanwezigheden.formatUitgeleendeSpellen(entries, 1, CLUBAVOND)).toBe("");
-    });
-  });
-
   describe("calculateReadOnlyFields", () => {
     const jan = makeLid("Jan", "Peeters", "lid-1");
     const loans = [
@@ -453,7 +192,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
     ];
 
     test("computes all 5 fields with historical Datum accuracy (independent of later clock)", () => {
-      const { Aanwezigheden: LaterAanwezigheden } = loadFunctions(SCRIPT, {
+      const { Aanwezigheden: LaterAanwezigheden } = loadFunctions(SCRIPTS, {
         now: new Date(2027, 0, 15),
       });
       const entry = mockEntry({
@@ -598,11 +337,11 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
   });
 
   describe("Memento JavaScript Field integration", () => {
-    test("evaluates 1-line bijdrageForHoedanigheid expression without moment.min.js", () => {
+    test("evaluates 1-line bijdrageForHoedanigheid expression", () => {
       const result = evalFieldExpression(
         `Aanwezigheden.bijdrageForHoedanigheid(field("Hoedanigheid"), ${JSON.stringify(DEFAULT_TARIEVEN)}).bedrag;`,
         {
-          functions: [SCRIPT],
+          functions: SCRIPTS,
           fields: { Hoedanigheid: "Nieuw jaarlid" },
         }
       );
@@ -613,7 +352,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       const result = evalFieldExpression(
         `Aanwezigheden.createBetalingQR("Jan", "Peeters", field("Hoedanigheid"), field("Uitleningen"), ${JSON.stringify(DEFAULT_TARIEVEN)}, ${JSON.stringify(DEFAULT_REKENING)});`,
         {
-          functions: [SCRIPT],
+          functions: SCRIPTS,
           fields: { Hoedanigheid: "Jaarlid", Uitleningen: 3 },
         }
       );
@@ -626,23 +365,11 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       const result = evalFieldExpression(
         'Aanwezigheden.normalizeUitleningenBedrag(field("Hoedanigheid"), field("Uitleningen"));',
         {
-          functions: [SCRIPT],
+          functions: SCRIPTS,
           fields: {},
         }
       );
       expect(result).toBe(0);
-    });
-
-    test("evaluates time-dependent calculatePeriode expression deterministically", () => {
-      const result = evalFieldExpression(
-        'Aanwezigheden.calculatePeriode(field("Uit"), field("In"));',
-        {
-          functions: [SCRIPT],
-          now: FIXED_NOW,
-          fields: { Uit: new Date(2026, 2, 10) },
-        }
-      );
-      expect(result).toBe(3);
     });
   });
 });
