@@ -82,7 +82,7 @@ updateAanwezigheidFields();
 | `Aanwezigheden` | `Beschrijving` | Optionele vrije notitie (`Text`) |
 | `Aanwezigheden` | `Lid` | Link to Entry → `Leden` (`Name`) |
 | `Aanwezigheden` | `Hoedanigheid` | Radio Buttons (`Description`): `Nieuw jaarlid`, `Nieuw jaarlid - familie`, `Eénmalig`, `Eerste deelname`, `Jaarlid` |
-| `Aanwezigheden` | `Uitleningen` | Gelezen en genormaliseerd (`0` voor niet-leden, `Description \| Currency`) |
+| `Aanwezigheden` | `Uitleningen` | Gelezen en genormaliseerd (`0` bij `Eerste deelname` of ongeldige hoedanigheid; `Eénmalig` toegestaan zodat verlopen jaarleden teruggebrachte uitleningen kunnen afrekenen, `Description \| Currency`) |
 | `Aanwezigheden` | `Bijdrage` | Berekend (`Description \| Currency`, read-only) |
 | `Aanwezigheden` | `Totaal` | Berekend: `Bijdrage + Uitleningen` (`Status \| Currency`, read-only) |
 | `Aanwezigheden` | `Betaling` | Berekend: EPC069-12 SEPA QR-payload (`Barcode`, read-only) |

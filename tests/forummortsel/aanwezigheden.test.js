@@ -128,13 +128,13 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       ["Rhino java.lang.String Jaarlid", javaString("Jaarlid"), 3, 3],
       ["Nieuw jaarlid with dot-decimal string", "Nieuw jaarlid", " 2.5 ", 2.5],
       ["Nieuw jaarlid - familie with comma-decimal string", "Nieuw jaarlid - familie", "2,50", 2.5],
+      ["Eénmalig (expired member returning prior loans)", "Eénmalig", 5, 5],
       ["Jaarlid with amount rounded to 2 decimals", "Jaarlid", 1.236, 1.24],
     ])("keeps normalized amount for %s", (_name, hoedanigheid, rawValue, expected) => {
       expect(Aanwezigheden.normalizeUitleningenBedrag(hoedanigheid, rawValue)).toBe(expected);
     });
 
     test.each([
-      ["hoedanigheid is Eénmalig", "Eénmalig", 5],
       ["hoedanigheid is Eerste deelname", "Eerste deelname", 3],
       ["hoedanigheid is null", null, 4],
       ["hoedanigheid is empty", "", 4],
@@ -184,13 +184,22 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         expectedQr({ amount: "EUR3", message: "Forum Mortsel Clubavond jaarlid en Uitleningen Jan Peeters" }),
       ],
       [
-        "Eénmalig ignoring uitleningen",
+        "Eénmalig without uitleningen",
+        "An",
+        "De Vries",
+        "Eénmalig",
+        0,
+        DEFAULT_TARIEVEN,
+        expectedQr({ amount: "EUR2", message: "Forum Mortsel Clubavond An De Vries" }),
+      ],
+      [
+        "Eénmalig with uitleningen (expired member returning prior loans)",
         "An",
         "De Vries",
         "Eénmalig",
         5,
         DEFAULT_TARIEVEN,
-        expectedQr({ amount: "EUR2", message: "Forum Mortsel Clubavond An De Vries" }),
+        expectedQr({ amount: "EUR7", message: "Forum Mortsel Clubavond en Uitleningen An De Vries" }),
       ],
       [
         "sub-cent uitleningen excluded from transfer message",
@@ -267,7 +276,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       });
     });
 
-    test("forces uitleningen to 0 for Eénmalig while still showing existing Uitgeleende spellen", () => {
+    test("bills uitleningen for Eénmalig (e.g. expired member returning prior loans)", () => {
       const entry = mockEntry({
         Hoedanigheid: "Eénmalig",
         Uitleningen: 5,
@@ -279,11 +288,11 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         Aanwezigheden.calculateReadOnlyFields(entry, [loans[1]], DEFAULT_TARIEVEN, DEFAULT_REKENING)
       ).toEqual({
         bijdrage: 2,
-        uitleningen: 0,
-        totaal: 2,
+        uitleningen: 5,
+        totaal: 7,
         betaling: expectedQr({
-          amount: "EUR2",
-          message: "Forum Mortsel Clubavond Jan Peeters",
+          amount: "EUR7",
+          message: "Forum Mortsel Clubavond en Uitleningen Jan Peeters",
         }),
         uitgeleendeSpellen: [
           "Volgens Uitleningen te betalen: EUR 0,00",
@@ -1020,7 +1029,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       );
     });
 
-    test("marks returned loan for expired member checking in as Eénmalig while normalizing loan fee to 0", () => {
+    test("bills returned loan for expired member checking in as Eénmalig consistently across summary, QR, and Uitgeleende spellen", () => {
       const openLoan = makeLoan({ lid: jan, title: "Catan", uit: new Date(2026, 1, 14), id: "u-exp" });
       const plan = Aanwezigheden.planCheckIn(jan, CLUBAVOND, {
         alleUitleningenTerug: true,
@@ -1039,15 +1048,30 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         beschrijving: "",
         hoedanigheid: "Eénmalig",
         bijdrage: 2,
-        uitleningen: 0,
-        totaal: 2,
-        betaling: expectedQr({ amount: "EUR2", message: "Forum Mortsel Clubavond Jan Peeters" }),
+        uitleningen: 2,
+        totaal: 4,
+        betaling: expectedQr({ amount: "EUR4", message: "Forum Mortsel Clubavond en Uitleningen Jan Peeters" }),
         uitgeleendeSpellen: [
           "Volgens Uitleningen te betalen: EUR 2,00",
           "Overzicht uitleningen:",
           "1) Catan, teruggebracht na 2 maand(en)",
         ].join("\n"),
       });
+      expect(plan.summaryText).toBe(
+        [
+          "Datum: 17/04/2026",
+          "Hoedanigheid: Eénmalig",
+          "",
+          "Avondbijdrage (Eénmalig): EUR 2,00",
+          "Uitleningen (1 teruggebracht): EUR 2,00",
+          "Totaal te betalen: EUR 4,00",
+          "",
+          "Overzicht spellen:",
+          "1) Catan, teruggebracht na 2 maand(en)",
+          "",
+          "SEPA QR staat klaar op de nieuwe Aanwezigheid (open in Aanwezigheden op iOS).",
+        ].join("\n")
+      );
     });
 
     test("prevents duplicate check-in on the same clubavond date (including nameless Lid fallback)", () => {

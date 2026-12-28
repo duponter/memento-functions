@@ -13,7 +13,7 @@ var Aanwezigheden = (function () {
     "Jaarlid": ["jaarlid", "Clubavond jaarlid"]
   };
 
-  var UITLENING_TOEGESTAAN = ["Jaarlid", "Nieuw jaarlid", "Nieuw jaarlid - familie"];
+  var UITLENING_TOEGESTAAN = ["Jaarlid", "Nieuw jaarlid", "Nieuw jaarlid - familie", "Eénmalig"];
 
   var LIDMAATSCHAP_TYPE_BY_HOEDANIGHEID = {
     "Nieuw jaarlid": "Individueel",
@@ -121,7 +121,8 @@ var Aanwezigheden = (function () {
   }
 
   /**
-   * Normalizes Uitleningen amount (forces 0 unless Hoedanigheid is a member type).
+   * Normalizes Uitleningen amount (forces 0 for "Eerste deelname" or unknown Hoedanigheid;
+   * allows member types and "Eénmalig" so expired members returning prior loans are billed).
    *
    * Execute script in real time: No
    * @example Aanwezigheden.normalizeUitleningenBedrag(field("Hoedanigheid"), field("Uitleningen"));
