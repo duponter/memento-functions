@@ -57,7 +57,7 @@ Elke Memento Library heeft exact één JavaScript-bestand onder `functions/forum
 - **Hernieuwing / verlenging:** bij een vervroegde verlenging terwijl een lidmaatschap nog actief is (eindigend in maand *E*), maakt de wizard een aansluitende nieuwe entry aan met `Start` op de **1e van maand *E + 1*** (+1 jaar aansluitend op de huidige einddatum, met behoud van `Lidgeld`-historiek en bestaande gezinsleden bij `Familie`). Na afloop van een vervallen lidmaatschap start een nieuwe entry op de clubavonddatum.
 
 ### 4. Uitleningen
-- Enkel **jaarleden** kunnen spellen uit `Collectie` uitlenen om mee naar huis te nemen.
+- Enkel **jaarleden** kunnen nieuwe spellen uit `Collectie` uitlenen om mee naar huis te nemen; het terugbrengen en afrekenen van eerder uitgeleende spellen is altijd onvoorwaardelijk (ongeacht `Hoedanigheid`).
 - 1 entry = 1 uitgeleend spel door 1 jaarlid.
 - De uitleenprijs wordt aangerekend per spel per clubavond-interval (komt overeen met per kalendermaand).
 

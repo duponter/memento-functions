@@ -13,8 +13,6 @@ var Aanwezigheden = (function () {
     "Jaarlid": ["jaarlid", "Clubavond jaarlid"]
   };
 
-  var UITLENING_TOEGESTAAN = ["Jaarlid", "Nieuw jaarlid", "Nieuw jaarlid - familie", "Eénmalig"];
-
   var LIDMAATSCHAP_TYPE_BY_HOEDANIGHEID = {
     "Nieuw jaarlid": "Individueel",
     "Nieuw jaarlid - familie": "Familie"
@@ -121,8 +119,9 @@ var Aanwezigheden = (function () {
   }
 
   /**
-   * Normalizes Uitleningen amount (forces 0 for "Eerste deelname" or unknown Hoedanigheid;
-   * allows member types and "Eénmalig" so expired members returning prior loans are billed).
+   * Normalizes a returned-Uitleningen amount to a non-negative currency value.
+   * Returning loans is unconditional regardless of Hoedanigheid (only new loans check Hoedanigheid);
+   * the hoedanigheid parameter is kept for backwards-compatible Memento call signatures.
    *
    * Execute script in real time: No
    * @example Aanwezigheden.normalizeUitleningenBedrag(field("Hoedanigheid"), field("Uitleningen"));
@@ -131,10 +130,6 @@ var Aanwezigheden = (function () {
    * @returns {number}
    */
   function normalizeUitleningenBedrag(hoedanigheid, uitleningen) {
-    var normalized = Utils.cleanLine(hoedanigheid);
-    if (UITLENING_TOEGESTAAN.indexOf(normalized) === -1) {
-      return 0;
-    }
     return Utils.roundCurrency(Utils.toAmount(uitleningen));
   }
 

@@ -128,19 +128,21 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       ["Rhino java.lang.String Jaarlid", javaString("Jaarlid"), 3, 3],
       ["Nieuw jaarlid with dot-decimal string", "Nieuw jaarlid", " 2.5 ", 2.5],
       ["Nieuw jaarlid - familie with comma-decimal string", "Nieuw jaarlid - familie", "2,50", 2.5],
-      ["Eénmalig (expired member returning prior loans)", "Eénmalig", 5, 5],
+      ["Eénmalig (unconditional for returned loans)", "Eénmalig", 5, 5],
+      ["Eerste deelname (unconditional for returned loans)", "Eerste deelname", 3, 3],
+      ["null hoedanigheid (unconditional for returned loans)", null, 4, 4],
+      ["empty hoedanigheid (unconditional for returned loans)", "", 4, 4],
       ["Jaarlid with amount rounded to 2 decimals", "Jaarlid", 1.236, 1.24],
-    ])("keeps normalized amount for %s", (_name, hoedanigheid, rawValue, expected) => {
+    ])("normalizes amount unconditionally for %s", (_name, hoedanigheid, rawValue, expected) => {
       expect(Aanwezigheden.normalizeUitleningenBedrag(hoedanigheid, rawValue)).toBe(expected);
     });
 
     test.each([
-      ["hoedanigheid is Eerste deelname", "Eerste deelname", 3],
-      ["hoedanigheid is null", null, 4],
-      ["hoedanigheid is empty", "", 4],
-      ["hoedanigheid is misspelled", "Eenmalig", 4],
       ["amount is empty", "Jaarlid", ""],
-    ])("forces 0 when %s", (_name, hoedanigheid, rawValue) => {
+      ["amount is null", "Jaarlid", null],
+      ["amount is negative", "Jaarlid", -2],
+      ["amount is non-numeric", "Eénmalig", "abc"],
+    ])("returns 0 when %s", (_name, hoedanigheid, rawValue) => {
       expect(Aanwezigheden.normalizeUitleningenBedrag(hoedanigheid, rawValue)).toBe(0);
     });
   });
@@ -202,6 +204,15 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         expectedQr({ amount: "EUR7", message: "Forum Mortsel Clubavond en Uitleningen An De Vries" }),
       ],
       [
+        "Eerste deelname with uitleningen (unconditional for returned loans)",
+        "An",
+        "De Vries",
+        "Eerste deelname",
+        4,
+        DEFAULT_TARIEVEN,
+        expectedQr({ amount: "EUR4", message: "Forum Mortsel Uitleningen An De Vries" }),
+      ],
+      [
         "sub-cent uitleningen excluded from transfer message",
         "Jan",
         "Peeters",
@@ -226,7 +237,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
     });
 
     test.each([
-      ["Eerste deelname has 0 fee (even with uitleningen input)", "An", "De Vries", "Eerste deelname", 4, DEFAULT_REKENING],
+      ["Eerste deelname has 0 total", "An", "De Vries", "Eerste deelname", 0, DEFAULT_REKENING],
       ["Jaarlid owes 0 total", "Jan", "Peeters", "Jaarlid", 0, DEFAULT_REKENING],
       ["rekening is null", "Jan", "Peeters", "Nieuw jaarlid", 0, null],
     ])("omits QR when %s", (_name, voornaam, naam, hoedanigheid, uitleningen, rekening) => {
@@ -302,10 +313,10 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       });
     });
 
-    test("forces uitleningen to 0 and returns empty QR for Eerste deelname with 0 fee", () => {
+    test("returns empty QR for Eerste deelname with 0 fee and no uitleningen", () => {
       const entry = mockEntry({
         Hoedanigheid: "Eerste deelname",
-        Uitleningen: 5,
+        Uitleningen: 0,
         Lid: [jan],
         Datum: CLUBAVOND,
       });
@@ -317,6 +328,28 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         uitleningen: 0,
         totaal: 0,
         betaling: "",
+        uitgeleendeSpellen: "",
+      });
+    });
+
+    test("bills returned uitleningen unconditionally even for Eerste deelname", () => {
+      const entry = mockEntry({
+        Hoedanigheid: "Eerste deelname",
+        Uitleningen: 5,
+        Lid: [jan],
+        Datum: CLUBAVOND,
+      });
+
+      expect(
+        Aanwezigheden.calculateReadOnlyFields(entry, [], DEFAULT_TARIEVEN, DEFAULT_REKENING)
+      ).toEqual({
+        bijdrage: 0,
+        uitleningen: 5,
+        totaal: 5,
+        betaling: expectedQr({
+          amount: "EUR5",
+          message: "Forum Mortsel Uitleningen Jan Peeters",
+        }),
         uitgeleendeSpellen: "",
       });
     });
