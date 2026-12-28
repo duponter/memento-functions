@@ -49,12 +49,12 @@ Elke Memento Library heeft exact één JavaScript-bestand onder `functions/forum
 - Bevat bewust een beperkte set gegevens: **naam**, **voornaam**, **e-mailadres** en **woonplaats**.
 
 ### 3. Lidmaatschappen
-- Registreert jaarlidmaatschappen gekoppeld aan één of meerdere personen uit `Leden`:
-  - 1 gekoppelde persoon → **individueel lidmaatschap**
-  - Meerdere gekoppelde personen → **familielidmaatschap**
-- **Geldigheid op maandniveau (12 kalendermaanden inclusief startmaand):** een lidmaatschap dat start op een datum in maand *M* is geldig t.e.m. het einde van maand *M + 11*.
-  - *Voorbeeld:* startdatum `14 dec 2026` → geldig t.e.m. `30 nov 2027` (dec 2026 t.e.m. nov 2027 = 12 kalendermaanden).
-- **Hernieuwing:** momenteel wordt per periode een nieuwe entry aangemaakt (zodat historiek behouden blijft). Optioneel kan een aansluitende hernieuwing in de toekomst als verlenging op de bestaande entry verwerkt worden.
+- Registreert jaarlidmaatschappen gekoppeld aan één of meerdere personen uit `Leden` (veld `Lid/Leden`):
+  - 1 gekoppelde persoon → **individueel lidmaatschap** (`Type` JS-veld = `Individueel`)
+  - Meerdere gekoppelde personen → **familielidmaatschap** (`Type` JS-veld = `Familie`)
+- **Geldigheid op maandniveau (12 kalendermaanden inclusief startmaand):** een lidmaatschap dat start op een datum in maand *M* is geldig t.e.m. de **laatste vrijdag van maand *M + 11*** (berekend via `Lidmaatschappen.calculateEinde`).
+  - *Voorbeeld:* startdatum `14 dec 2026` → geldig t.e.m. `Friday, 26 November 2027` (dec 2026 t.e.m. nov 2027 = 12 kalendermaanden).
+- **Hernieuwing / verlenging:** bij een vervroegde verlenging terwijl een lidmaatschap nog actief is (eindigend in maand *E*), maakt de wizard een aansluitende nieuwe entry aan met `Start` op de **1e van maand *E + 1*** (+1 jaar aansluitend op de huidige einddatum, met behoud van `Lidgeld`-historiek en bestaande gezinsleden bij `Familie`). Na afloop van een vervallen lidmaatschap start een nieuwe entry op de clubavonddatum.
 
 ### 4. Uitleningen
 - Enkel **jaarleden** kunnen spellen uit `Collectie` uitlenen om mee naar huis te nemen.

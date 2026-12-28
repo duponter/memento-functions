@@ -1,7 +1,7 @@
 /**
  * Memento Database functions for Forum Mortsel — Lidmaatschappen.
  *
- * Requires: utils.js
+ * Requires: utils.js, forummortsel/leden.js
  * Docs: docs/forummortsel/lidmaatschappen.md
  */
 var Lidmaatschappen = (function () {
@@ -10,11 +10,81 @@ var Lidmaatschappen = (function () {
     "Familie": "familie"
   };
 
+  var DAY_NAMES = [
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday"
+  ];
+
+  var MONTH_NAMES = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December"
+  ];
+
+  function extractLinkedLeden(entryObj) {
+    var linked = Utils.safeField(entryObj, "Lid/Leden");
+    var list = [];
+    if (Utils.isArrayLike(linked)) {
+      for (var i = 0; i < linked.length; i++) {
+        if (linked[i] && typeof linked[i] === "object") {
+          list.push(linked[i]);
+        }
+      }
+    } else if (linked && typeof linked === "object" && typeof linked.field === "function") {
+      list.push(linked);
+    }
+    return list;
+  }
+
+  function containsLid(ledenList, lid) {
+    for (var i = 0; i < ledenList.length; i++) {
+      if (Leden.isSame(lid, ledenList[i])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Determines the membership type from linked Leden entries.
+   *
+   * Execute script in real time: No
+   * @example Lidmaatschappen.determineType(field("Lid/Leden"));
+   * @param {Array<object>|object|null} leden
+   * @returns {string}
+   */
+  function determineType(leden) {
+    if (Utils.isArrayLike(leden)) {
+      if (leden.length > 1) {
+        return "Familie";
+      }
+      return leden.length === 1 ? "Individueel" : "";
+    }
+    if (leden && typeof leden === "object" && typeof leden.field === "function") {
+      return "Individueel";
+    }
+    return "";
+  }
+
   /**
    * Calculates the membership fee for a Lidmaatschap type.
    *
    * Execute script in real time: No
-   * @example Lidmaatschappen.calculateBedrag(field("type"), { individueel: 12, familie: 18 });
+   * @example Lidmaatschappen.calculateBedrag(field("Type"), { individueel: 12, familie: 18 });
    * @param {string|null} type
    * @param {object|null} tarieven
    * @returns {number}
@@ -32,7 +102,229 @@ var Lidmaatschappen = (function () {
     return Utils.roundCurrency(Utils.toAmount(tarieven[key]));
   }
 
+  /**
+   * Calculates the membership end date: the last Friday of month (startMonth + 11) at 23:59:59.999.
+   *
+   * Execute script in real time: No
+   * @example Lidmaatschappen.calculateEinde(field("Start"));
+   * @param {Date|string|number|null} startDate
+   * @returns {Date|null}
+   */
+  function calculateEinde(startDate) {
+    var start = Utils.toDate(startDate);
+    if (!start) {
+      return null;
+    }
+    var lastDay = new Date(start.getFullYear(), start.getMonth() + 12, 0);
+    var daysBack = (lastDay.getDay() + 2) % 7;
+    return new Date(
+      lastDay.getFullYear(),
+      lastDay.getMonth(),
+      lastDay.getDate() - daysBack,
+      23,
+      59,
+      59,
+      999
+    );
+  }
+
+  /**
+   * Formats a membership end date as "dddd, DD MMMM YYYY" (e.g. "Friday, 26 November 2027").
+   *
+   * Execute script in real time: No
+   * @example Lidmaatschappen.formatEinde(field("Einde Calculation"));
+   * @param {Date|string|number|null} eindeDate
+   * @returns {string}
+   */
+  function formatEinde(eindeDate) {
+    var date = Utils.toDate(eindeDate);
+    if (!date) {
+      return "";
+    }
+    var day = date.getDate();
+    var dd = day < 10 ? "0" + day : String(day);
+    return (
+      DAY_NAMES[date.getDay()] +
+      ", " +
+      dd +
+      " " +
+      MONTH_NAMES[date.getMonth()] +
+      " " +
+      date.getFullYear()
+    );
+  }
+
+  /**
+   * Determines whether a membership is "geldig" or "vervallen" on referenceDate (defaults to today).
+   *
+   * Execute script in real time: Yes
+   * @example Lidmaatschappen.calculateStatus(field("Einde Calculation"));
+   * @param {Date|string|number|null} eindeDate
+   * @param {Date|string|number|null} [referenceDate]
+   * @returns {string}
+   */
+  function calculateStatus(eindeDate, referenceDate) {
+    var eindeKey = Utils.dayKey(eindeDate);
+    if (eindeKey === null) {
+      return "vervallen";
+    }
+    var ref = Utils.toDate(referenceDate) || new Date();
+    var refKey = Utils.dayKey(ref);
+    return eindeKey >= refKey ? "geldig" : "vervallen";
+  }
+
+  /**
+   * Maps a membership status string ("geldig" / "vervallen") to its display color.
+   *
+   * Execute script in real time: No
+   * @example Lidmaatschappen.calculateStatusKleur(field("Status"));
+   * @param {string|null} status
+   * @returns {string}
+   */
+  function calculateStatusKleur(status) {
+    return status === "geldig" ? "green" : "red";
+  }
+
+  /**
+   * Finds the active Lidmaatschap entry for a Lid on targetDate (historical date accurate).
+   * If multiple memberships overlap, returns the one with the latest end date.
+   *
+   * Execute script in real time: No
+   * @example Lidmaatschappen.findActiveForLid(libByName("Lidmaatschappen").entries(), lid, datum);
+   * @param {Array<object>|null} lidmaatschappenEntries
+   * @param {object|null} lid
+   * @param {Date|string|number|null} targetDate
+   * @returns {object|null}
+   */
+  function findActiveForLid(lidmaatschappenEntries, lid, targetDate) {
+    var targetKey = Utils.dayKey(targetDate);
+    if (!Utils.isArrayLike(lidmaatschappenEntries) || !lid || targetKey === null) {
+      return null;
+    }
+
+    var active = null;
+    var activeEindeKey = -1;
+
+    for (var i = 0; i < lidmaatschappenEntries.length; i++) {
+      var entryObj = lidmaatschappenEntries[i];
+      if (!entryObj || !containsLid(extractLinkedLeden(entryObj), lid)) {
+        continue;
+      }
+      var start = Utils.toDate(Utils.safeField(entryObj, "Start"));
+      if (!start) {
+        continue;
+      }
+      var startKey = Utils.dayKey(start);
+      var eindeKey = Utils.dayKey(calculateEinde(start));
+      if (startKey <= targetKey && targetKey <= eindeKey && eindeKey > activeEindeKey) {
+        active = entryObj;
+        activeEindeKey = eindeKey;
+      }
+    }
+
+    return active;
+  }
+
+  /**
+   * Returns true if the Lid has an active Lidmaatschap on targetDate.
+   *
+   * Execute script in real time: No
+   * @example Lidmaatschappen.isActiveForLid(libByName("Lidmaatschappen").entries(), lid, datum);
+   * @param {Array<object>|null} lidmaatschappenEntries
+   * @param {object|null} lid
+   * @param {Date|string|number|null} targetDate
+   * @returns {boolean}
+   */
+  function isActiveForLid(lidmaatschappenEntries, lid, targetDate) {
+    return findActiveForLid(lidmaatschappenEntries, lid, targetDate) !== null;
+  }
+
+  /**
+   * Builds a payload for a new or consecutive (+1 year) Lidmaatschap entry.
+   * If the Lid already has an active or future Lidmaatschap ending on or after clubavondDatum,
+   * the new period starts on the 1st of the month after the latest end date (seamless +1 year).
+   * When renewing a Familie membership, already-linked family members are preserved.
+   *
+   * Execute script in real time: No
+   * @example Lidmaatschappen.buildRenewalPayload(entries, lid, "Individueel", datum, tarieven);
+   * @param {Array<object>|null} lidmaatschappenEntries
+   * @param {object|null} lid
+   * @param {string|null} type
+   * @param {Date|string|number|null} clubavondDatum
+   * @param {object|null} tarieven
+   * @returns {{ type: string, start: Date, einde: Date, eindeFormatted: string, lidgeld: number, leden: Array<object>, isExtension: boolean, needsAdditionalFamilyMembers: boolean }|null}
+   */
+  function buildRenewalPayload(lidmaatschappenEntries, lid, type, clubavondDatum, tarieven) {
+    if (!lid || !Object.prototype.hasOwnProperty.call(TARIEF_KEY_BY_TYPE, type)) {
+      return null;
+    }
+    var datum = Utils.toDate(clubavondDatum);
+    if (!datum) {
+      return null;
+    }
+    var targetKey = Utils.dayKey(datum);
+
+    var latestEntry = null;
+    var latestEinde = null;
+    var latestEindeKey = -1;
+
+    if (Utils.isArrayLike(lidmaatschappenEntries)) {
+      for (var i = 0; i < lidmaatschappenEntries.length; i++) {
+        var entryObj = lidmaatschappenEntries[i];
+        if (!entryObj || !containsLid(extractLinkedLeden(entryObj), lid)) {
+          continue;
+        }
+        var existingStart = Utils.toDate(Utils.safeField(entryObj, "Start"));
+        if (!existingStart) {
+          continue;
+        }
+        var existingEinde = calculateEinde(existingStart);
+        var existingEindeKey = Utils.dayKey(existingEinde);
+        if (existingEindeKey >= targetKey && existingEindeKey > latestEindeKey) {
+          latestEntry = entryObj;
+          latestEinde = existingEinde;
+          latestEindeKey = existingEindeKey;
+        }
+      }
+    }
+
+    var isExtension = latestEinde !== null;
+    var start = isExtension
+      ? new Date(latestEinde.getFullYear(), latestEinde.getMonth() + 1, 1)
+      : new Date(datum.getFullYear(), datum.getMonth(), datum.getDate());
+    var einde = calculateEinde(start);
+
+    var ledenToLink = [lid];
+    if (type === "Familie" && latestEntry) {
+      var existingLeden = extractLinkedLeden(latestEntry);
+      for (var j = 0; j < existingLeden.length; j++) {
+        if (!containsLid(ledenToLink, existingLeden[j])) {
+          ledenToLink.push(existingLeden[j]);
+        }
+      }
+    }
+
+    return {
+      type: type,
+      start: start,
+      einde: einde,
+      eindeFormatted: formatEinde(einde),
+      lidgeld: calculateBedrag(type, tarieven),
+      leden: ledenToLink,
+      isExtension: isExtension,
+      needsAdditionalFamilyMembers: type === "Familie" && ledenToLink.length < 2
+    };
+  }
+
   return {
-    calculateBedrag: calculateBedrag
+    determineType: determineType,
+    calculateBedrag: calculateBedrag,
+    calculateEinde: calculateEinde,
+    formatEinde: formatEinde,
+    calculateStatus: calculateStatus,
+    calculateStatusKleur: calculateStatusKleur,
+    findActiveForLid: findActiveForLid,
+    isActiveForLid: isActiveForLid,
+    buildRenewalPayload: buildRenewalPayload
   };
 })();

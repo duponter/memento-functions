@@ -29,4 +29,17 @@ describe("functions/forummortsel/leden.js", () => {
       expect(Leden.isSame(lidA, lidB)).toBe(false);
     });
   });
+
+  describe("fullName", () => {
+    test.each([
+      ["both Voornaam and Naam", makeLid("Jan", "Peeters"), "Jan Peeters"],
+      ["whitespace and line breaks trimmed", makeLid(" Jan\n ", " De\r\nVries "), "Jan De Vries"],
+      ["only Voornaam", makeLid("Jan", ""), "Jan"],
+      ["only Naam", makeLid(null, "Peeters"), "Peeters"],
+      ["both empty", makeLid("", "  "), ""],
+      ["null entry", null, ""],
+    ])("formats %s", (_name, lid, expected) => {
+      expect(Leden.fullName(lid)).toBe(expected);
+    });
+  });
 });

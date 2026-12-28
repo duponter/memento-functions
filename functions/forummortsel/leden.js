@@ -34,7 +34,32 @@ var Leden = (function () {
     );
   }
 
+  /**
+   * Formats a Lid entry's trimmed "Voornaam Naam", or "" when missing.
+   *
+   * Execute script in real time: No
+   * @example Leden.fullName(entry());
+   * @param {object|null} lid
+   * @returns {string}
+   */
+  function fullName(lid) {
+    if (!lid) {
+      return "";
+    }
+    var parts = [];
+    var first = Utils.cleanLine(Utils.safeField(lid, "Voornaam"));
+    var last = Utils.cleanLine(Utils.safeField(lid, "Naam"));
+    if (first) {
+      parts.push(first);
+    }
+    if (last) {
+      parts.push(last);
+    }
+    return parts.join(" ");
+  }
+
   return {
-    isSame: isSame
+    isSame: isSame,
+    fullName: fullName
   };
 })();
