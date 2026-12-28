@@ -14,7 +14,7 @@
 | **Bezoeker** | Een persoon die een clubavond bijwoont. In de huidige Memento-structuur wordt elke bezoeker geregistreerd in de library `Leden`. Zonder actief lidmaatschap betaalt een bezoeker het reguliere toegangstarief. |
 | **Lid** *(Memento-term)* | Benaming uit de bestaande Memento-library `Leden` (en koppelingen daarnaar) voor iedere geregistreerde bezoeker, ongeacht of deze een jaarlidmaatschap heeft. |
 | **Jaarlid** | Een bezoeker (entry in `Leden`) met een actief **Lidmaatschap** op de datum van de clubavond. Een jaarlid betaalt een verlaagde avondbijdrage en mag spellen uit de collectie uitlenen. |
-| **Eerste bezoek** | De allereerste clubavond van een persoon (nog niet eerder geregistreerd in `Leden`). Enkel het eerste bezoek is gratis. |
+| **Eerste bezoek** | De allereerste clubavond van een persoon (0 eerdere `Aanwezigheden` met `Datum < clubavondDatum` en geen actief lidmaatschap). Enkel het eerste bezoek is gratis. |
 | **Individueel lidmaatschap** | Een `Lidmaatschap` waaraan exact **1 persoon** uit `Leden` gekoppeld is. |
 | **Familielidmaatschap** | Een `Lidmaatschap` waaraan **meerdere personen** uit `Leden` gekoppeld zijn. Alle gekoppelde personen genieten dezelfde jaarlidvoordelen. |
 | **Doosnummer** | Identificatie van de bananendoos waarin een spel in de clubcollectie wordt opgeborgen: reguliere dozen (`1`, `2`, ..., `100`, ...), tijdelijke dozen (`T1` ... `Tx`), en archiefdozen (`A1` ... `Axx`) met spellen die mogelijk verkocht worden. |
@@ -77,8 +77,8 @@ Uitleningen     ──(1)────▶ Collectie
 Aanwezigheden   ──(1)────▶ Leden
 ```
 
-- **`Uitleningen` en `Aanwezigheden` zijn niet rechtstreeks aan elkaar gelinkt.** Beide linken naar hetzelfde `Lid` in `Leden`. Het verschuldigde uitleenbedrag wordt momenteel manueel ingevuld in `Aanwezigheden`.
-- Exacte Memento-veldnamen en *Link to Entry*-richtingen worden per library vastgelegd bij de verdere uitwerking.
+- **`Uitleningen` en `Aanwezigheden` zijn niet rechtstreeks aan elkaar gelinkt.** Beide linken naar hetzelfde `Lid` in `Leden`. De `Check-in`-wizard berekent het uitleenbedrag automatisch op basis van teruggebrachte uitleningen op de clubavonddatum; bij manuele aanpassingen in `Aanwezigheden` blijft het veld `Uitleningen` ook rechtstreeks aanpasbaar.
+- Exacte Memento-veldnamen en *Link to Entry*-velden zijn vastgelegd in de library-documentatie onder `docs/forummortsel/` (`lidmaatschappen.md`, `uitleningen.md`, `aanwezigheden.md`, `aanwezigheid-wizard.md`).
 
 ---
 
@@ -92,8 +92,7 @@ Aanwezigheden   ──(1)────▶ Leden
    2. **Lidmaatschap** (indien die avond een nieuw of hernieuwd lidmaatschap wordt betaald)
    3. **Uitleenkost** (verschuldigd bedrag voor uitleningen)
 3. **Eerste bezoek gratis:**
-   - Gebaseerd op of de persoon al eerder geregistreerd was in `Leden`.
-   - *Aandachtspunt voor implementatie:* zodra een nieuwe bezoeker tijdens het eerste bezoek in `Leden` is opgeslagen, moet de controle eenduidig blijven onderscheiden dat het om het eerste bezoek gaat (bv. via expliciete indicator/datum of aantal eerdere aanwezigheden).
+   - In v1 automatisch gedetecteerd wanneer het `Lid` **0 eerdere `Aanwezigheden`** heeft met `Datum < clubavondDatum` en geen actief lidmaatschap op `clubavondDatum` (altijd handmatig overschrijfbaar via het `Hoedanigheid`-argument van de wizard).
 4. **Geen hardcoded tarieven of betaalgegevens:**
    - Alle tarieven (avondbijdrage, lidmaatschapstarieven, uitleentarief) en SEPA-betaalgegevens (IBAN / rekeningnummer, rekeninghouder, optionele BIC) worden altijd als **expliciete plain parameterobjecten** aan de JS-functies doorgegeven, nooit hardcoded in `functions/`:
      - `tarieven`: `{ nieuw, jaarlid, bezoeker, individueel, familie, uitlening }`
@@ -105,8 +104,7 @@ Aanwezigheden   ──(1)────▶ Leden
 
 ---
 
-## Nog te detailleren bij implementatie
+## Nog te detailleren bij verdere uitbreiding (v2+)
 
-- Exacte Memento-veldnamen en *Link to Entry*-velden per library.
-- Moment van aanrekenen bij `Uitleningen` (vooraf bij meenemen, achteraf bij terugbrengen, of combinatie) en behandeling van losse uitbreidingen bij uitlening.
-- Eventuele overstap van "nieuwe entry bij hernieuwing" naar "aansluitende verlenging" in `Lidmaatschappen` (en wat er dan gebeurt bij een wijziging in gezinssamenstelling van een familielidmaatschap).
+- Moment van aanrekenen bij `Uitleningen` (nu achteraf bij terugbrengen) en eventuele aparte behandeling van losse uitbreidingen bij uitlening.
+- Invoering van de 6e library `Instellingen` (Fase 2, zie [`docs/forummortsel/instellingen-library.md`](instellingen-library.md)) en Stap 4 (nieuwe spellen uitlenen vanuit de check-in wizard).

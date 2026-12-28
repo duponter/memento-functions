@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import vm from "node:vm";
-import { createMementoContext, evalFieldExpression, loadFunctions, mockEntry } from "../helpers/sandbox.js";
+import {
+  createMementoContext,
+  evalFieldExpression,
+  javaString,
+  loadFunctions,
+  mockEntry,
+  toJavaArray,
+} from "../helpers/sandbox.js";
 
 const SCRIPTS = ["utils.js", "forummortsel/leden.js", "forummortsel/lidmaatschappen.js"];
 const FIELD_SCRIPTS = ["utils.js", "forummortsel/lidmaatschappen.js"];
@@ -17,14 +24,6 @@ const DEFAULT_TARIEVEN = {
 
 function makeLid(voornaam, naam, id = undefined) {
   return mockEntry({ Voornaam: voornaam, Naam: naam }, id);
-}
-
-function toJavaArray(items) {
-  const arrLike = { length: items.length };
-  for (let i = 0; i < items.length; i++) {
-    arrLike[i] = items[i];
-  }
-  return arrLike;
 }
 
 function makeLidmaatschap({ leden = [], start = null, lidgeld = 0, id = undefined, rhino = false }) {
@@ -52,8 +51,12 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
       ["1 member in Rhino Java Entry[]", toJavaArray([jan]), "Individueel"],
       ["2 members in Rhino Java Entry[]", toJavaArray([jan, an]), "Familie"],
       ["single Entry object", jan, "Individueel"],
+      ["JS array ignoring null slots (1 valid member)", [jan, null], "Individueel"],
+      ["JS array with only null slots", [null, null], ""],
       ["empty JS array", [], ""],
       ["empty Rhino Java Entry[]", toJavaArray([]), ""],
+      ["plain object without field()", {}, ""],
+      ["primitive string (not array-like)", "Jan", ""],
       ["null", null, ""],
       ["undefined", undefined, ""],
     ])("returns expected type for %s", (_name, leden, expected) => {
@@ -65,6 +68,8 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
     test.each([
       ["Individueel with default tarieven", "Individueel", DEFAULT_TARIEVEN, 12],
       ["Familie with default tarieven", "Familie", DEFAULT_TARIEVEN, 18],
+      ["Rhino java.lang.String Individueel", javaString("Individueel"), DEFAULT_TARIEVEN, 12],
+      ["Rhino java.lang.String Familie", javaString("Familie"), DEFAULT_TARIEVEN, 18],
       ["minimal tarieven object", "Individueel", { individueel: 12, familie: 18 }, 12],
       ["comma-decimal string rate", "Individueel", { individueel: "12,50", familie: 18 }, 12.5],
       ["dot-decimal string rate", "Familie", { individueel: 12, familie: " 18.75 " }, 18.75],
@@ -105,19 +110,12 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
       ["ISO date string input", "2026-12-14", [2027, 10, 26]],
     ])("computes last Friday of startMonth + 11 for %s", (_name, startDate, [year, month, day]) => {
       const result = Lidmaatschappen.calculateEinde(startDate);
-      expect(result).not.toBeNull();
-      expect(result.getFullYear()).toBe(year);
-      expect(result.getMonth()).toBe(month);
-      expect(result.getDate()).toBe(day);
+      expect(result).toEqual(new Date(year, month, day, 23, 59, 59, 999));
       expect(result.getDay()).toBe(5);
-      expect(result.getHours()).toBe(23);
-      expect(result.getMinutes()).toBe(59);
-      expect(result.getSeconds()).toBe(59);
-      expect(result.getMilliseconds()).toBe(999);
     });
 
     test("matches original Moment.js Einde Calculation across all months of 2025-2028", () => {
-      const ctx = createMementoContext({ withMoment: true, functions: FIELD_SCRIPTS });
+      const ctx = createMementoContext({ withMoment: true });
       for (let year = 2025; year <= 2028; year++) {
         for (let month = 0; month < 12; month++) {
           const start = new Date(year, month, 15);
@@ -148,23 +146,51 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
 
   describe("formatEinde", () => {
     test.each([
-      ["two-digit day", new Date(2027, 10, 26, 23, 59, 59, 999), "Friday, 26 November 2027"],
-      ["single-digit day zero-padded", new Date(2026, 4, 1), "Friday, 01 May 2026"],
+      ["Sunday / January", new Date(2026, 0, 4), "Sunday, 04 January 2026"],
+      ["Monday / February", new Date(2026, 1, 2), "Monday, 02 February 2026"],
+      ["Tuesday / March", new Date(2026, 2, 3), "Tuesday, 03 March 2026"],
+      ["Wednesday / April", new Date(2026, 3, 1), "Wednesday, 01 April 2026"],
+      ["Thursday / May", new Date(2026, 4, 7), "Thursday, 07 May 2026"],
+      ["Friday / June", new Date(2026, 5, 5), "Friday, 05 June 2026"],
+      ["Saturday / July", new Date(2026, 6, 4), "Saturday, 04 July 2026"],
+      ["August", new Date(2026, 7, 14), "Friday, 14 August 2026"],
+      ["September", new Date(2026, 8, 25), "Friday, 25 September 2026"],
+      ["October", new Date(2026, 9, 30), "Friday, 30 October 2026"],
+      ["November (two-digit day)", new Date(2027, 10, 26, 23, 59, 59, 999), "Friday, 26 November 2027"],
+      ["December", new Date(2026, 11, 25), "Friday, 25 December 2026"],
       ["ISO date string", "2027-01-22", "Friday, 22 January 2027"],
       ["null", null, ""],
-      ["invalid date", "not-a-date", ""],
+      ["undefined", undefined, ""],
+      ["empty string", "", ""],
+      ["invalid date string", "not-a-date", ""],
+      ["invalid Date instance", new Date(Number.NaN), ""],
     ])("formats %s", (_name, input, expected) => {
       expect(Lidmaatschappen.formatEinde(input)).toBe(expected);
     });
 
-    test("matches Moment.js format('dddd, DD MMMM YYYY')", () => {
-      const ctx = createMementoContext({ withMoment: true, functions: FIELD_SCRIPTS });
-      const sample = new Date(2027, 10, 26, 23, 59, 59, 999);
-      const expected = vm.runInContext(
-        `moment(new Date(2027, 10, 26, 23, 59, 59, 999)).format('dddd, DD MMMM YYYY')`,
-        ctx
-      );
-      expect(Lidmaatschappen.formatEinde(sample)).toBe(expected);
+    test("matches Moment.js format('dddd, DD MMMM YYYY') across all 7 weekdays and 12 months", () => {
+      const ctx = createMementoContext({ withMoment: true });
+      const samples = [
+        new Date(2026, 0, 4),
+        new Date(2026, 1, 2),
+        new Date(2026, 2, 3),
+        new Date(2026, 3, 1),
+        new Date(2026, 4, 7),
+        new Date(2026, 5, 5),
+        new Date(2026, 6, 4),
+        new Date(2026, 7, 14),
+        new Date(2026, 8, 25),
+        new Date(2026, 9, 30),
+        new Date(2027, 10, 26, 23, 59, 59, 999),
+        new Date(2026, 11, 25),
+      ];
+      for (const sample of samples) {
+        const expected = vm.runInContext(
+          `moment(${sample.getTime()}).format('dddd, DD MMMM YYYY')`,
+          ctx
+        );
+        expect(Lidmaatschappen.formatEinde(sample)).toBe(expected);
+      }
     });
   });
 
@@ -173,8 +199,11 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
       ["end date is after referenceDate", new Date(2026, 10, 27, 23, 59, 59, 999), new Date(2026, 5, 10), "geldig"],
       ["end date is same calendar day (even with date-only ISO string)", "2026-06-10", new Date(2026, 5, 10, 22, 30), "geldig"],
       ["end date is the day before referenceDate", new Date(2026, 5, 9, 23, 59, 59, 999), new Date(2026, 5, 10, 0, 1), "vervallen"],
+      ["year boundary: Dec 31 vs Jan 1 next year", new Date(2026, 11, 31, 23, 59, 59, 999), new Date(2027, 0, 1, 0, 0, 1), "vervallen"],
+      ["year boundary: Dec 31 on Dec 31", new Date(2026, 11, 31, 23, 59, 59, 999), new Date(2026, 11, 31, 12, 0), "geldig"],
       ["defaults to fixed clock when referenceDate omitted (active)", new Date(2026, 5, 10), undefined, "geldig"],
       ["defaults to fixed clock when referenceDate omitted (expired)", new Date(2026, 5, 9), undefined, "vervallen"],
+      ["falls back to fixed clock when referenceDate is invalid", new Date(2026, 5, 10), "not-a-date", "geldig"],
       ["null end date", null, new Date(2026, 5, 10), "vervallen"],
       ["invalid end date", "bad-date", new Date(2026, 5, 10), "vervallen"],
     ])("calculateStatus when %s", (_name, einde, ref, expected) => {
@@ -182,11 +211,13 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
     });
 
     test.each([
-      ["geldig", "green"],
-      ["vervallen", "red"],
-      ["", "red"],
-      [null, "red"],
-    ])("calculateStatusKleur(%p) returns %p", (status, expected) => {
+      ["geldig", "geldig", "green"],
+      ["Rhino java.lang.String geldig", javaString("geldig"), "green"],
+      ["vervallen", "vervallen", "red"],
+      ["Rhino java.lang.String vervallen", javaString("vervallen"), "red"],
+      ["empty string", "", "red"],
+      ["null", null, "red"],
+    ])("calculateStatusKleur for %s returns %p", (_name, status, expected) => {
       expect(Lidmaatschappen.calculateStatusKleur(status)).toBe(expected);
     });
   });
@@ -241,10 +272,35 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
       expect(FutureLidmaatschappen.isActiveForLid(entries, jan, new Date(2026, 10, 28))).toBe(false);
     });
 
-    test("selects the membership with the latest end date when overlapping", () => {
+    test("selects the membership with the latest end date regardless of array order", () => {
       expect(
         Lidmaatschappen.findActiveForLid([membership2026, overlappingLonger], jan, new Date(2026, 5, 10))
       ).toBe(overlappingLonger);
+      expect(
+        Lidmaatschappen.findActiveForLid([overlappingLonger, membership2026], jan, new Date(2026, 5, 10))
+      ).toBe(overlappingLonger);
+    });
+
+    test("keeps the first active entry on an identical end date and ignores null list entries", () => {
+      const sameMonthSecond = makeLidmaatschap({
+        leden: [jan],
+        start: new Date(2025, 11, 20),
+        id: "m-2026-b",
+      });
+      expect(
+        Lidmaatschappen.findActiveForLid([null, membership2026, sameMonthSecond], jan, new Date(2026, 5, 10))
+      ).toBe(membership2026);
+    });
+
+    test("supports single-Entry Lid/Leden links and name-fallback matching without IDs", () => {
+      const namelessIdJan = makeLid("Jan", "Peeters");
+      const singleLinkEntry = mockEntry({
+        "Lid/Leden": makeLid(" Jan ", "Peeters "),
+        Start: new Date(2025, 11, 19),
+      });
+      expect(Lidmaatschappen.findActiveForLid([singleLinkEntry], namelessIdJan, new Date(2026, 5, 10))).toBe(
+        singleLinkEntry
+      );
     });
 
     test("supports Rhino Java array-like Entry[] wrappers for entries and Lid/Leden", () => {
@@ -276,25 +332,29 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
     const clubavond = new Date(2026, 9, 23, 20, 0); // Oct 23 2026
 
     test("builds brand-new Individueel membership starting on clubavond date", () => {
-      const payload = Lidmaatschappen.buildRenewalPayload([], jan, "Individueel", clubavond, DEFAULT_TARIEVEN);
-      expect(payload).not.toBeNull();
-      expect(payload.type).toBe("Individueel");
-      expect(payload.start).toEqual(new Date(2026, 9, 23));
-      expect(payload.einde).toEqual(new Date(2027, 8, 24, 23, 59, 59, 999));
-      expect(payload.eindeFormatted).toBe("Friday, 24 September 2027");
-      expect(payload.lidgeld).toBe(12);
-      expect(payload.leden).toEqual([jan]);
-      expect(payload.isExtension).toBe(false);
-      expect(payload.needsAdditionalFamilyMembers).toBe(false);
+      expect(Lidmaatschappen.buildRenewalPayload([], jan, "Individueel", clubavond, DEFAULT_TARIEVEN)).toEqual({
+        type: "Individueel",
+        start: new Date(2026, 9, 23),
+        einde: new Date(2027, 8, 24, 23, 59, 59, 999),
+        eindeFormatted: "Friday, 24 September 2027",
+        lidgeld: 12,
+        leden: [jan],
+        isExtension: false,
+        needsAdditionalFamilyMembers: false,
+      });
     });
 
     test("builds brand-new Familie membership flagging needsAdditionalFamilyMembers", () => {
-      const payload = Lidmaatschappen.buildRenewalPayload([], jan, "Familie", clubavond, DEFAULT_TARIEVEN);
-      expect(payload.type).toBe("Familie");
-      expect(payload.lidgeld).toBe(18);
-      expect(payload.leden).toEqual([jan]);
-      expect(payload.isExtension).toBe(false);
-      expect(payload.needsAdditionalFamilyMembers).toBe(true);
+      expect(Lidmaatschappen.buildRenewalPayload(null, jan, "Familie", clubavond, DEFAULT_TARIEVEN)).toEqual({
+        type: "Familie",
+        start: new Date(2026, 9, 23),
+        einde: new Date(2027, 8, 24, 23, 59, 59, 999),
+        eindeFormatted: "Friday, 24 September 2027",
+        lidgeld: 18,
+        leden: [jan],
+        isExtension: false,
+        needsAdditionalFamilyMembers: true,
+      });
     });
 
     test("starts fresh on clubavond date when previous membership already expired", () => {
@@ -303,11 +363,16 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
         start: new Date(2024, 11, 13), // ends Nov 28 2025
         lidgeld: 18,
       });
-      const payload = Lidmaatschappen.buildRenewalPayload([expired], jan, "Familie", clubavond, DEFAULT_TARIEVEN);
-      expect(payload.isExtension).toBe(false);
-      expect(payload.start).toEqual(new Date(2026, 9, 23));
-      expect(payload.leden).toEqual([jan]);
-      expect(payload.needsAdditionalFamilyMembers).toBe(true);
+      expect(Lidmaatschappen.buildRenewalPayload([expired], jan, "Familie", clubavond, DEFAULT_TARIEVEN)).toEqual({
+        type: "Familie",
+        start: new Date(2026, 9, 23),
+        einde: new Date(2027, 8, 24, 23, 59, 59, 999),
+        eindeFormatted: "Friday, 24 September 2027",
+        lidgeld: 18,
+        leden: [jan],
+        isExtension: false,
+        needsAdditionalFamilyMembers: true,
+      });
     });
 
     test("extends active membership by +1 year starting on 1st of month after current end date and preserves family members", () => {
@@ -318,20 +383,82 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
         lidgeld: 18,
         rhino: true,
       });
-      const payload = Lidmaatschappen.buildRenewalPayload(
-        toJavaArray([activeFamily]),
-        jan,
-        "Familie",
-        clubavond,
-        DEFAULT_TARIEVEN
-      );
-      expect(payload.isExtension).toBe(true);
-      expect(payload.start).toEqual(new Date(2026, 11, 1));
-      expect(payload.einde).toEqual(new Date(2027, 10, 26, 23, 59, 59, 999));
-      expect(payload.eindeFormatted).toBe("Friday, 26 November 2027");
-      expect(payload.lidgeld).toBe(18);
-      expect(payload.leden).toEqual([jan, an]);
-      expect(payload.needsAdditionalFamilyMembers).toBe(false);
+      expect(
+        Lidmaatschappen.buildRenewalPayload(
+          toJavaArray([activeFamily]),
+          jan,
+          javaString("Familie"),
+          clubavond,
+          DEFAULT_TARIEVEN
+        )
+      ).toEqual({
+        type: "Familie",
+        start: new Date(2026, 11, 1),
+        einde: new Date(2027, 10, 26, 23, 59, 59, 999),
+        eindeFormatted: "Friday, 26 November 2027",
+        lidgeld: 18,
+        leden: [jan, an],
+        isExtension: true,
+        needsAdditionalFamilyMembers: false,
+      });
+    });
+
+    test("rolls December end date cleanly into January 1 of the next year", () => {
+      // Start Jan 10 2026 -> ends Fri Dec 25 2026 -> renewal starts Jan 1 2027 -> ends Fri Dec 31 2027
+      const jan2026 = mockEntry({
+        "Lid/Leden": jan,
+        Start: new Date(2026, 0, 10),
+        Lidgeld: 12,
+      });
+      expect(
+        Lidmaatschappen.buildRenewalPayload([jan2026], jan, javaString("Individueel"), clubavond, DEFAULT_TARIEVEN)
+      ).toEqual({
+        type: "Individueel",
+        start: new Date(2027, 0, 1),
+        einde: new Date(2027, 11, 31, 23, 59, 59, 999),
+        eindeFormatted: "Friday, 31 December 2027",
+        lidgeld: 12,
+        leden: [jan],
+        isExtension: true,
+        needsAdditionalFamilyMembers: false,
+      });
+    });
+
+    test("upgrades active Individueel to Familie while extending and flagging missing family members", () => {
+      const activeIndividual = makeLidmaatschap({
+        leden: [jan],
+        start: new Date(2025, 11, 19), // ends Fri Nov 27 2026
+        lidgeld: 12,
+      });
+      expect(
+        Lidmaatschappen.buildRenewalPayload([activeIndividual], jan, "Familie", clubavond, DEFAULT_TARIEVEN)
+      ).toEqual({
+        type: "Familie",
+        start: new Date(2026, 11, 1),
+        einde: new Date(2027, 10, 26, 23, 59, 59, 999),
+        eindeFormatted: "Friday, 26 November 2027",
+        lidgeld: 18,
+        leden: [jan],
+        isExtension: true,
+        needsAdditionalFamilyMembers: true,
+      });
+    });
+
+    test("prefers Familie entry over Individueel on an identical end-date tie", () => {
+      const individual = makeLidmaatschap({ leden: [jan], start: new Date(2025, 11, 10) });
+      const family = makeLidmaatschap({ leden: [jan, an], start: new Date(2025, 11, 19) });
+      expect(
+        Lidmaatschappen.buildRenewalPayload([individual, family], jan, "Familie", clubavond, DEFAULT_TARIEVEN)
+      ).toEqual({
+        type: "Familie",
+        start: new Date(2026, 11, 1),
+        einde: new Date(2027, 10, 26, 23, 59, 59, 999),
+        eindeFormatted: "Friday, 26 November 2027",
+        lidgeld: 18,
+        leden: [jan, an],
+        isExtension: true,
+        needsAdditionalFamilyMembers: false,
+      });
     });
 
     test("extends cleanly when renewed on the exact last Friday of an active membership", () => {
@@ -340,31 +467,39 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
         start: new Date(2025, 11, 19), // ends Fri Nov 27 2026
         lidgeld: 12,
       });
-      const payload = Lidmaatschappen.buildRenewalPayload(
-        [active],
-        jan,
-        "Individueel",
-        new Date(2026, 10, 27),
-        DEFAULT_TARIEVEN
-      );
-      expect(payload.isExtension).toBe(true);
-      expect(payload.start).toEqual(new Date(2026, 11, 1));
-      expect(payload.einde).toEqual(new Date(2027, 10, 26, 23, 59, 59, 999));
+      expect(
+        Lidmaatschappen.buildRenewalPayload([active], jan, "Individueel", new Date(2026, 10, 27), null)
+      ).toEqual({
+        type: "Individueel",
+        start: new Date(2026, 11, 1),
+        einde: new Date(2027, 10, 26, 23, 59, 59, 999),
+        eindeFormatted: "Friday, 26 November 2027",
+        lidgeld: 0,
+        leden: [jan],
+        isExtension: true,
+        needsAdditionalFamilyMembers: false,
+      });
     });
 
-    test("chains after an already-scheduled consecutive membership", () => {
+    test("chains after an already-scheduled consecutive membership regardless of array order", () => {
       const current = makeLidmaatschap({ leden: [jan], start: new Date(2025, 11, 19) }); // ends Nov 2026
       const next = makeLidmaatschap({ leden: [jan], start: new Date(2026, 11, 1) }); // ends Nov 2027
-      const payload = Lidmaatschappen.buildRenewalPayload(
-        [current, next],
-        jan,
-        "Individueel",
-        clubavond,
-        DEFAULT_TARIEVEN
+      const expected = {
+        type: "Individueel",
+        start: new Date(2027, 11, 1),
+        einde: new Date(2028, 10, 24, 23, 59, 59, 999),
+        eindeFormatted: "Friday, 24 November 2028",
+        lidgeld: 12,
+        leden: [jan],
+        isExtension: true,
+        needsAdditionalFamilyMembers: false,
+      };
+      expect(Lidmaatschappen.buildRenewalPayload([current, next], jan, "Individueel", clubavond, DEFAULT_TARIEVEN)).toEqual(
+        expected
       );
-      expect(payload.isExtension).toBe(true);
-      expect(payload.start).toEqual(new Date(2027, 11, 1));
-      expect(payload.einde).toEqual(new Date(2028, 10, 24, 23, 59, 59, 999));
+      expect(Lidmaatschappen.buildRenewalPayload([next, current], jan, "Individueel", clubavond, DEFAULT_TARIEVEN)).toEqual(
+        expected
+      );
     });
 
     test("links only the current Lid when switching from active Familie to Individueel", () => {
@@ -372,21 +507,25 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
         leden: [jan, an],
         start: new Date(2025, 11, 19),
       });
-      const payload = Lidmaatschappen.buildRenewalPayload(
-        [activeFamily],
-        jan,
-        "Individueel",
-        clubavond,
-        DEFAULT_TARIEVEN
-      );
-      expect(payload.isExtension).toBe(true);
-      expect(payload.leden).toEqual([jan]);
-      expect(payload.needsAdditionalFamilyMembers).toBe(false);
+      expect(
+        Lidmaatschappen.buildRenewalPayload([activeFamily], jan, "Individueel", clubavond, DEFAULT_TARIEVEN)
+      ).toEqual({
+        type: "Individueel",
+        start: new Date(2026, 11, 1),
+        einde: new Date(2027, 10, 26, 23, 59, 59, 999),
+        eindeFormatted: "Friday, 26 November 2027",
+        lidgeld: 12,
+        leden: [jan],
+        isExtension: true,
+        needsAdditionalFamilyMembers: false,
+      });
     });
 
     test.each([
       ["lid is null", null, "Individueel", clubavond],
+      ["lid is plain object without field()", {}, "Individueel", clubavond],
       ["type is invalid", jan, "Geen", clubavond],
+      ["type is Object.prototype key", jan, "toString", clubavond],
       ["type is null", jan, null, clubavond],
       ["clubavondDatum is invalid", jan, "Individueel", "not-a-date"],
     ])("returns null when %s", (_name, lid, type, date) => {
@@ -433,19 +572,33 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
         })
       ).toBe("Friday, 26 November 2027");
 
-      const status = evalFieldExpression('Lidmaatschappen.calculateStatus(field("Einde Calculation"));', {
+      const activeStatus = evalFieldExpression('Lidmaatschappen.calculateStatus(field("Einde Calculation"));', {
         functions: FIELD_SCRIPTS,
         now: FIXED_NOW,
         fields: { "Einde Calculation": einde },
       });
-      expect(status).toBe("geldig");
+      expect(activeStatus).toBe("geldig");
 
       expect(
         evalFieldExpression('Lidmaatschappen.calculateStatusKleur(field("Status"));', {
           functions: FIELD_SCRIPTS,
-          fields: { Status: status },
+          fields: { Status: activeStatus },
         })
       ).toBe("green");
+
+      const expiredStatus = evalFieldExpression('Lidmaatschappen.calculateStatus(field("Einde Calculation"));', {
+        functions: FIELD_SCRIPTS,
+        now: new Date(2027, 10, 27),
+        fields: { "Einde Calculation": einde },
+      });
+      expect(expiredStatus).toBe("vervallen");
+
+      expect(
+        evalFieldExpression('Lidmaatschappen.calculateStatusKleur(field("Status"));', {
+          functions: FIELD_SCRIPTS,
+          fields: { Status: expiredStatus },
+        })
+      ).toBe("red");
     });
   });
 });

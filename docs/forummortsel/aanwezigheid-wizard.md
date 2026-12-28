@@ -63,7 +63,7 @@ Alle business logic staat in strict ES5 pure functions (zonder `moment.min.js`, 
   - Geëxternaliseerde JS-velden: `determineType`, `calculateBedrag`, `calculateEinde`, `formatEinde`, `calculateStatus`, `calculateStatusKleur`.
   - Wizard-logica: `findActiveForLid`, `isActiveForLid`, `buildRenewalPayload`.
 - **`functions/forummortsel/uitleningen.js` (`Uitleningen`):**
-  - `filterForLid`, `filterOpenForLid`, `calculatePeriode`, `calculateBedrag`, `formatUitgeleendeSpellen`, `switchTeruggebracht`.
+  - `filterForLid`, `filterOpenForLid`, `calculatePeriode`, `calculateBedrag`, `formatSpelLines`, `formatUitgeleendeSpellen`, `switchTeruggebracht`.
 - **`functions/forummortsel/aanwezigheden.js` (`Aanwezigheden`):**
   - `bijdrageForHoedanigheid`, `normalizeUitleningenBedrag`, `createBetalingQR`, `calculateReadOnlyFields`.
   - Wizard-logica: `findForLidOnDate`, `hasPriorAanwezigheid`, `resolveHoedanigheid`, `planCheckIn`.
@@ -211,7 +211,7 @@ if (!plan.ok) {
 
 ### Stap 2 — Windows PC (Memento Desktop & Cloud Sync)
 - [ ] **Werk GitHub-libraries bij** in Memento Desktop (refresh repositories `functions` en `functions/forummortsel`).
-- [ ] **Optioneel maar aanbevolen (`Lidmaatschappen` JS-velden externaliseren):** vervang de 5 inline expressies (`Type`, `Einde Calculation`, `Einde`, `Status`, `Status Kleur`) door de 1-lijn calls uit [`docs/forummortsel/lidmaatschappen.md`](lidmaatschappen.md) en vink `moment.min.js` uit. Controleer bij 2 bestaande lidmaatschappen (1 actief, 1 vervallen) dat `Type`, `Einde`, `Status` en `Status Kleur` identiek blijven.
+- [ ] **Optioneel maar aanbevolen (`Lidmaatschappen` JS-velden externaliseren):** vervang de 5 inline expressies (`Type`, `Einde Calculation`, `Einde`, `Status`, `Status Kleur`) door de 1-lijn calls uit [`docs/forummortsel/lidmaatschappen.md`](lidmaatschappen.md) (met `Execute script in real time: Yes` op `Type`, `Status` en `Status Kleur`) en vink `moment.min.js` uit. Controleer bij 2 bestaande lidmaatschappen (1 actief, 1 vervallen) dat `Type`, `Einde`, `Status` en `Status Kleur` identiek blijven.
 - [ ] **Configureer Action `Check-in` op `Leden`** volgens [Sectie 5](#5-memento-setup-guide-check-in-action-op-leden) (Arguments, 6 GitHub JS-libraries, Library Access voor `Aanwezigheden`, `Lidmaatschappen`, `Uitleningen`, `Collectie`, en echte `rekening`-gegevens).
 - [ ] **Snelle desktop-test op een test-`Lid`:**
   1. Start `Check-in` → klik **Annuleer** → controleer dat er géén `Aanwezigheid` is aangemaakt.
@@ -227,8 +227,8 @@ if (!plan.ok) {
   2. **Override op 1e bezoek:** verwijder test-aanwezigheid, kies `Eénmalig` → `EUR 2,00`, `OK` opent direct de nieuwe `Aanwezigheid` met scanbare SEPA QR-code (test scannen met bank-app!).
   3. **Actief jaarlid + 1 spel vooraf op `Teruggebracht = Ja` + 1 open spel:** `Alle uitleningen terug = false` → rekent enkel het vooraf teruggebrachte spel aan en toont herinnering voor het nog openstaande spel.
   4. **Actief jaarlid + `Alle uitleningen terug = true`:** zet alle open spellen op `In = Datum` & `Teruggebracht = Ja`, berekent totaal en SEPA QR.
-  5. **Verlenging actief `Familie`-lidmaatschap:** kies `Nieuw jaarlid - familie` → maakt aansluitend nieuw `Lidmaatschap` aan vanaf 1e van maand *E + 1* met alle bestaande gezinsleden behouden en `Lidgeld = 18`.
-  6. **Nieuw `Familie`-lidmaatschap (zonder actief lidmaatschap):** toont de herinnering om overige gezinsleden toe te voegen in `Lidmaatschappen`.
+  5. **Verlenging actief `Familie`-lidmaatschap:** kies `Nieuw jaarlid - familie` → maakt aansluitend nieuw `Lidmaatschap` aan vanaf 1e van maand *E + 1* met alle bestaande gezinsleden behouden, `Type = Familie` en `Lidgeld = 18`.
+  6. **Nieuw `Familie`-lidmaatschap (zonder actief lidmaatschap):** toont de herinnering om overige gezinsleden toe te voegen in `Lidmaatschappen`, en bij het koppelen van een 2e gezinslid springt `Type` automatisch van `Individueel` naar `Familie`.
 - [ ] Ruim alle test-entries op en synchroniseer.
 
 ### Stap 4 — iPhone van vriend (1-pass verificatiechecklist, ~5 min)

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, join, relative, resolve } from "node:path";
 import vm from "node:vm";
 import { FUNCTIONS_DIR, REPO_ROOT, createMementoContext, loadFunctions } from "./helpers/sandbox.js";
 
@@ -163,6 +163,7 @@ const DISALLOWED_PATTERNS = [
   { label: "ES6 generator", regex: /\bfunction\s*\*|(?:^|[^\w$.])yield\b(?!\s*:)/ },
   { label: "ES6 for...of loop", regex: /\bfor\s*\([^)]*\bof\b/ },
   { label: "ES6 default parameter", regex: /\bfunction(?:\s+[\w$]+)?\s*\([^)]*=/ },
+  { label: "ES6 parameter destructuring", regex: /\bfunction(?:\s+[\w$]+)?\s*\([^)]*(?:\{|\[)/ },
   {
     label: "ES6 object method shorthand",
     regex: /[{,]\s*(?!if\b|for\b|while\b|switch\b|catch\b|with\b|function\b|get\b|set\b)[\w$]+\s*\([^)]*\)\s*\{/,
@@ -188,9 +189,65 @@ const DISALLOWED_PATTERNS = [
 
 const IBAN_LITERAL_REGEX = /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}\b/;
 
+const OBJECT_LITERAL_PRECEDERS = new Set(["=", "return", "(", "[", "?", ","]);
+
+function hasEs6ShorthandProperty(codeOnly) {
+  const tokens = codeOnly.match(/[\w$]+|[^\s\w$]/g) || [];
+  const stack = [];
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    const prev = i > 0 ? tokens[i - 1] : "";
+    const top = stack[stack.length - 1];
+
+    if (tok === "{") {
+      const isObjectLiteral =
+        OBJECT_LITERAL_PRECEDERS.has(prev) || (prev === ":" && top && top.kind === "object");
+      stack.push(isObjectLiteral ? { kind: "object", hasColon: false, hasTokens: false, parenDepth: 0 } : { kind: "block" });
+      continue;
+    }
+
+    if (tok === "}") {
+      const closed = stack.pop();
+      if (closed && closed.kind === "object" && closed.hasTokens && !closed.hasColon) {
+        return true;
+      }
+      continue;
+    }
+
+    if (!top || top.kind !== "object") {
+      continue;
+    }
+
+    if (tok === "(" || tok === "[") {
+      top.parenDepth += 1;
+      top.hasTokens = true;
+    } else if (tok === ")" || tok === "]") {
+      top.parenDepth = Math.max(0, top.parenDepth - 1);
+      top.hasTokens = true;
+    } else if (top.parenDepth === 0 && tok === ":") {
+      top.hasColon = true;
+      top.hasTokens = true;
+    } else if (top.parenDepth === 0 && tok === ",") {
+      if (top.hasTokens && !top.hasColon) {
+        return true;
+      }
+      top.hasColon = false;
+      top.hasTokens = false;
+    } else {
+      top.hasTokens = true;
+    }
+  }
+
+  return false;
+}
+
 function findViolations(source) {
   const codeOnly = stripCommentsAndLiterals(source);
   const violations = DISALLOWED_PATTERNS.filter(({ regex }) => regex.test(codeOnly)).map(({ label }) => label);
+  if (hasEs6ShorthandProperty(codeOnly)) {
+    violations.push("ES6 object property shorthand");
+  }
   if (IBAN_LITERAL_REGEX.test(source)) {
     violations.push("hardcoded IBAN literal (pass rekening as parameter)");
   }
@@ -205,12 +262,49 @@ function expectedNamespaceFromFilename(file) {
     .join("");
 }
 
-function declaresMomentRequirement(source) {
+function parseRequires(source) {
   const headerMatch = source.match(/^\s*\/\*\*[\s\S]*?\*\//);
   if (!headerMatch) {
-    return false;
+    return null;
   }
-  return /Requires:[^\n]*\bmoment\.min\.js\b/.test(headerMatch[0]);
+  const reqMatch = headerMatch[0].match(/Requires:\s*([^\n]+)/);
+  if (!reqMatch) {
+    return null;
+  }
+  const raw = reqMatch[1].trim();
+  if (/^none$/i.test(raw)) {
+    return [];
+  }
+  return raw
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function declaresMomentRequirement(source) {
+  const reqs = parseRequires(source);
+  return Array.isArray(reqs) && reqs.includes("moment.min.js");
+}
+
+function findMissingMethodJsDoc(source, exportedNames) {
+  const missing = [];
+  for (const name of exportedNames) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const fnRegex = new RegExp(`(\\/\\*\\*(?:(?!\\*\\/)[\\s\\S])*\\*\\/)\\s*function\\s+${escaped}\\s*\\(`);
+    const match = source.match(fnRegex);
+    if (!match) {
+      missing.push(`${name}: missing JSDoc block`);
+      continue;
+    }
+    const doc = match[1];
+    if (!/Execute script in real time:\s*(?:Yes|No)\b/.test(doc)) {
+      missing.push(`${name}: missing 'Execute script in real time: Yes|No'`);
+    }
+    if (!/@example\s+\S/.test(doc)) {
+      missing.push(`${name}: missing '@example'`);
+    }
+  }
+  return missing;
 }
 
 describe("Memento ES5 compatibility guardrails", () => {
@@ -287,6 +381,10 @@ describe("Memento ES5 compatibility guardrails", () => {
       "var s = x.startsWith('a');",
       "var o = Object.assign({}, a);",
       "var { a } = obj;",
+      "var o = { a, b: 1 };",
+      "var o = { a: 1, b };",
+      "function f({ a }) { return a; }",
+      "function f([a]) { return a; }",
       "var p = 2 ** 3;",
       'var iban = "BE68 5390 0754 7034";',
     ];
@@ -322,6 +420,10 @@ describe("Memento ES5 compatibility guardrails", () => {
     }
   });
 
+  const namespaceToRelPath = new Map(
+    allJsFiles.map((file) => [expectedNamespaceFromFilename(file), relative(FUNCTIONS_DIR, file).replace(/\\/g, "/")])
+  );
+
   for (const file of allJsFiles) {
     const label = relative(REPO_ROOT, file);
     const expectedNamespace = expectedNamespaceFromFilename(file);
@@ -330,6 +432,44 @@ describe("Memento ES5 compatibility guardrails", () => {
       const source = readFileSync(file, "utf8");
       expect(findViolations(source), `${label} compatibility violations`).toEqual([]);
       expect(() => new vm.Script(source, { filename: file })).not.toThrow();
+    });
+
+    test(`${label} declares accurate Requires: metadata and JSDoc on all exported methods`, () => {
+      const source = readFileSync(file, "utf8");
+      const codeOnly = stripCommentsAndLiterals(source);
+      const reqs = parseRequires(source);
+      expect(reqs, `${label} must declare a file-top JSDoc 'Requires:' line`).not.toBeNull();
+
+      for (const req of reqs) {
+        if (req !== "moment.min.js") {
+          expect(existsSync(resolve(FUNCTIONS_DIR, req)), `${label} Requires missing file '${req}'`).toBe(true);
+        }
+      }
+
+      if (/\bmoment\b/.test(codeOnly)) {
+        expect(reqs.includes("moment.min.js"), `${label} uses moment without declaring 'Requires: moment.min.js'`).toBe(
+          true
+        );
+      }
+
+      for (const [otherNs, otherRelPath] of namespaceToRelPath.entries()) {
+        if (otherNs === expectedNamespace) {
+          continue;
+        }
+        const usageRegex = new RegExp(`(?:^|[^\\w$.])${otherNs}\\.`);
+        if (usageRegex.test(codeOnly)) {
+          expect(
+            reqs.includes(otherRelPath),
+            `${label} calls ${otherNs}.* without declaring '${otherRelPath}' in Requires:`
+          ).toBe(true);
+        }
+      }
+
+      const ctx = loadFunctions(file, { withMoment: declaresMomentRequirement(source) });
+      const exportedMethods = Object.keys(ctx[expectedNamespace]).filter(
+        (k) => typeof ctx[expectedNamespace][k] === "function"
+      );
+      expect(findMissingMethodJsDoc(source, exportedMethods), `${label} exported method JSDoc`).toEqual([]);
     });
 
     test(`${label} exposes only '${expectedNamespace}' in an isolated Memento sandbox`, () => {

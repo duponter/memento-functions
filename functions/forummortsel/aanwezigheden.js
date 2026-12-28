@@ -32,12 +32,24 @@ var Aanwezigheden = (function () {
     return "EUR " + Utils.roundCurrency(Utils.toAmount(amount)).toFixed(2).replace(".", ",");
   }
 
-  function isSameEntryRef(a, b) {
-    if (a === b) {
+  function isTrueFlag(value) {
+    if (value === true) {
       return true;
     }
+    return Boolean(
+      value &&
+        typeof value === "object" &&
+        typeof value.booleanValue === "function" &&
+        value.booleanValue() === true
+    );
+  }
+
+  function isSameEntryRef(a, b) {
     if (!a || !b) {
       return false;
+    }
+    if (a === b) {
+      return true;
     }
     var hasIdA = a.id !== null && a.id !== undefined && String(a.id) !== "";
     var hasIdB = b.id !== null && b.id !== undefined && String(b.id) !== "";
@@ -97,8 +109,9 @@ var Aanwezigheden = (function () {
    * @returns {{ bedrag: number, label: string }}
    */
   function bijdrageForHoedanigheid(hoedanigheid, tarieven) {
-    var config = Object.prototype.hasOwnProperty.call(BIJDRAGE_CONFIG, hoedanigheid)
-      ? BIJDRAGE_CONFIG[hoedanigheid]
+    var normalized = Utils.cleanLine(hoedanigheid);
+    var config = Object.prototype.hasOwnProperty.call(BIJDRAGE_CONFIG, normalized)
+      ? BIJDRAGE_CONFIG[normalized]
       : null;
     if (!config || !tarieven || typeof tarieven !== "object") {
       return { bedrag: 0, label: "" };
@@ -117,7 +130,8 @@ var Aanwezigheden = (function () {
    * @returns {number}
    */
   function normalizeUitleningenBedrag(hoedanigheid, uitleningen) {
-    if (UITLENING_TOEGESTAAN.indexOf(hoedanigheid) === -1) {
+    var normalized = Utils.cleanLine(hoedanigheid);
+    if (UITLENING_TOEGESTAAN.indexOf(normalized) === -1) {
       return 0;
     }
     return Utils.roundCurrency(Utils.toAmount(uitleningen));
@@ -249,6 +263,71 @@ var Aanwezigheden = (function () {
     return false;
   }
 
+  function buildCheckInSummary(ctx) {
+    var lines = [
+      "Datum: " + formatDateDMY(ctx.datum),
+      "Hoedanigheid: " + ctx.hoedanigheid,
+      ""
+    ];
+
+    if (ctx.lidmaatschapPlan) {
+      lines.push(
+        (ctx.lidmaatschapPlan.isExtension ? "Verlenging lidmaatschap (" : "Lidmaatschap (") +
+          ctx.lidmaatschapPlan.type +
+          "): " +
+          formatEuro(ctx.bijdrageBedrag)
+      );
+      lines.push(
+        "Geldig: " +
+          formatDateDMY(ctx.lidmaatschapPlan.start) +
+          " t.e.m. " +
+          formatDateDMY(ctx.lidmaatschapPlan.einde)
+      );
+    } else {
+      lines.push("Avondbijdrage (" + ctx.hoedanigheid + "): " + formatEuro(ctx.bijdrageBedrag));
+    }
+
+    if (ctx.returnedCount > 0 || ctx.uitleningenBedrag > 0) {
+      lines.push("Uitleningen (" + ctx.returnedCount + " teruggebracht): " + formatEuro(ctx.uitleningenBedrag));
+    }
+
+    lines.push("Totaal te betalen: " + formatEuro(ctx.totaal));
+
+    if (ctx.lidmaatschapPlan && ctx.lidmaatschapPlan.needsAdditionalFamilyMembers) {
+      lines.push("");
+      lines.push("Let op: voeg overige gezinsleden nog toe aan dit lidmaatschap in Lidmaatschappen.");
+    }
+
+    if (ctx.gameLines.length > 0) {
+      lines.push("");
+      if (ctx.remainingOpenCount > 0) {
+        lines.push(
+          "Nog " +
+            ctx.remainingOpenCount +
+            " openstaande uitlening(en) (zet losse terugbrengingen eerst op Teruggebracht in Uitleningen):"
+        );
+      } else {
+        lines.push("Overzicht spellen:");
+      }
+      for (var j = 0; j < ctx.gameLines.length; j++) {
+        lines.push(ctx.gameLines[j]);
+      }
+    }
+
+    lines.push("");
+    if (ctx.totaal > 0) {
+      lines.push(
+        ctx.betaling
+          ? "SEPA QR staat klaar op de nieuwe Aanwezigheid (open in Aanwezigheden op iOS)."
+          : "Geen SEPA QR gegenereerd (controleer rekeninggegevens)."
+      );
+    } else {
+      lines.push("Geen betaling vereist.");
+    }
+
+    return lines.join("\n");
+  }
+
   /**
    * Resolves Hoedanigheid from an optional override ("Automatisch" or empty uses domain rules).
    *
@@ -260,11 +339,9 @@ var Aanwezigheden = (function () {
    * @returns {string}
    */
   function resolveHoedanigheid(requestedHoedanigheid, hasActiveLidmaatschap, hasPriorVisit) {
-    if (typeof requestedHoedanigheid === "string") {
-      var trimmed = requestedHoedanigheid.trim();
-      if (Object.prototype.hasOwnProperty.call(BIJDRAGE_CONFIG, trimmed)) {
-        return trimmed;
-      }
+    var trimmed = Utils.cleanLine(requestedHoedanigheid);
+    if (Object.prototype.hasOwnProperty.call(BIJDRAGE_CONFIG, trimmed)) {
+      return trimmed;
     }
     if (hasActiveLidmaatschap) {
       return "Jaarlid";
@@ -312,7 +389,7 @@ var Aanwezigheden = (function () {
     var activeLidmaatschap = Lidmaatschappen.findActiveForLid(opts.lidmaatschappenEntries, lid, datum);
     var hasPriorVisit = hasPriorAanwezigheid(opts.aanwezighedenEntries, lid, datum);
 
-    var requested = typeof opts.hoedanigheid === "string" ? opts.hoedanigheid.trim() : "";
+    var requested = Utils.cleanLine(opts.hoedanigheid);
     var isOverride = Object.prototype.hasOwnProperty.call(BIJDRAGE_CONFIG, requested);
     var hoedanigheid = resolveHoedanigheid(requested, activeLidmaatschap !== null, hasPriorVisit);
 
@@ -330,7 +407,7 @@ var Aanwezigheden = (function () {
       : null;
 
     var openUitleningen = Uitleningen.filterOpenForLid(opts.uitleningenEntries, lid, datum);
-    var uitleningenToReturn = opts.alleUitleningenTerug === true ? openUitleningen : [];
+    var uitleningenToReturn = isTrueFlag(opts.alleUitleningenTerug) ? openUitleningen : [];
 
     var relevantUitleningen = Uitleningen.filterForLid(opts.uitleningenEntries, lid, datum);
     var effectiveUitleningen = [];
@@ -357,6 +434,7 @@ var Aanwezigheden = (function () {
     var rawLoanBedrag = Uitleningen.calculateBedrag(effectiveUitleningen, uitleningTarief, datum);
     var uitleningenBedrag = normalizeUitleningenBedrag(hoedanigheid, rawLoanBedrag);
     var uitgeleendeSpellen = Uitleningen.formatUitgeleendeSpellen(effectiveUitleningen, uitleningTarief, datum);
+    var gameLines = Uitleningen.formatSpelLines(effectiveUitleningen, datum);
 
     var bijdrage = bijdrageForHoedanigheid(hoedanigheid, tarieven);
     var totaal = Utils.roundCurrency(bijdrage.bedrag + uitleningenBedrag);
@@ -370,69 +448,18 @@ var Aanwezigheden = (function () {
     );
 
     var summaryTitle = lidNaam ? "Check-in: " + lidNaam : "Check-in voltooid";
-    var lines = [
-      "Datum: " + formatDateDMY(datum),
-      "Hoedanigheid: " + hoedanigheid,
-      ""
-    ];
-
-    if (lidmaatschapPlan) {
-      lines.push(
-        (lidmaatschapPlan.isExtension ? "Verlenging lidmaatschap (" : "Lidmaatschap (") +
-          lidmaatschapPlan.type +
-          "): " +
-          formatEuro(bijdrage.bedrag)
-      );
-      lines.push(
-        "Geldig: " +
-          formatDateDMY(lidmaatschapPlan.start) +
-          " t.e.m. " +
-          formatDateDMY(lidmaatschapPlan.einde)
-      );
-    } else {
-      lines.push("Avondbijdrage (" + hoedanigheid + "): " + formatEuro(bijdrage.bedrag));
-    }
-
-    if (returnedCount > 0 || uitleningenBedrag > 0) {
-      lines.push("Uitleningen (" + returnedCount + " teruggebracht): " + formatEuro(uitleningenBedrag));
-    }
-
-    lines.push("Totaal te betalen: " + formatEuro(totaal));
-
-    if (lidmaatschapPlan && lidmaatschapPlan.needsAdditionalFamilyMembers) {
-      lines.push("");
-      lines.push("Let op: voeg overige gezinsleden nog toe aan dit lidmaatschap in Lidmaatschappen.");
-    }
-
-    if (uitgeleendeSpellen) {
-      var gameLines = uitgeleendeSpellen.split("\n").slice(2);
-      if (gameLines.length > 0) {
-        lines.push("");
-        if (remainingOpenCount > 0) {
-          lines.push(
-            "Nog " +
-              remainingOpenCount +
-              " openstaande uitlening(en) (zet losse terugbrengingen eerst op Teruggebracht in Uitleningen):"
-          );
-        } else {
-          lines.push("Overzicht spellen:");
-        }
-        for (var j = 0; j < gameLines.length; j++) {
-          lines.push(gameLines[j]);
-        }
-      }
-    }
-
-    lines.push("");
-    if (totaal > 0) {
-      lines.push(
-        betaling
-          ? "SEPA QR staat klaar op de nieuwe Aanwezigheid (open in Aanwezigheden op iOS)."
-          : "Geen SEPA QR gegenereerd (controleer rekeninggegevens)."
-      );
-    } else {
-      lines.push("Geen betaling vereist.");
-    }
+    var summaryText = buildCheckInSummary({
+      datum: datum,
+      hoedanigheid: hoedanigheid,
+      lidmaatschapPlan: lidmaatschapPlan,
+      bijdrageBedrag: bijdrage.bedrag,
+      returnedCount: returnedCount,
+      uitleningenBedrag: uitleningenBedrag,
+      totaal: totaal,
+      remainingOpenCount: remainingOpenCount,
+      gameLines: gameLines,
+      betaling: betaling
+    });
 
     return {
       ok: true,
@@ -460,7 +487,7 @@ var Aanwezigheden = (function () {
         uitgeleendeSpellen: uitgeleendeSpellen
       },
       summaryTitle: summaryTitle,
-      summaryText: lines.join("\n")
+      summaryText: summaryText
     };
   }
 

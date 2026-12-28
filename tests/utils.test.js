@@ -1,24 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { loadFunctions, mockEntry } from "./helpers/sandbox.js";
-
-function javaString(str) {
-  return {
-    charAt(i) {
-      return str.charAt(i);
-    },
-    toString() {
-      return str;
-    },
-  };
-}
-
-function javaDate(date) {
-  return {
-    getTime() {
-      return date.getTime();
-    },
-  };
-}
+import { javaDate, javaString, loadFunctions, mockEntry } from "./helpers/sandbox.js";
 
 describe("functions/utils.js", () => {
   const { Utils } = loadFunctions("utils.js");

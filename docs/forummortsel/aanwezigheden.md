@@ -16,7 +16,7 @@ In de library **`Aanwezigheden`** (onder **Scripts**):
    - `moment.min.js` hoeft **niet** aangevinkt te worden.
    - *(Tip: koppel deze 5 libraries éénmaal aan het **Shared Script** hieronder, zodat de triggers ze niet hoeven te herhalen.)*
 2. **Permissions → Library Access:**
-   - Geef leestoegang tot **`Uitleningen`** (voor `libByName("Uitleningen").entries()`).
+   - Geef leestoegang tot **`Uitleningen`** (voor `libByName("Uitleningen").entries()`), **`Collectie`** (voor `Spel → Title` in het overzicht `Uitgeleende spellen`) en **`Leden`** (voor `Lid → Voornaam` / `Naam`).
 
 ---
 

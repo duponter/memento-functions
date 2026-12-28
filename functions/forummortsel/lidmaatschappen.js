@@ -35,8 +35,7 @@ var Lidmaatschappen = (function () {
     "December"
   ];
 
-  function extractLinkedLeden(entryObj) {
-    var linked = Utils.safeField(entryObj, "Lid/Leden");
+  function normalizeLedenList(linked) {
     var list = [];
     if (Utils.isArrayLike(linked)) {
       for (var i = 0; i < linked.length; i++) {
@@ -50,6 +49,10 @@ var Lidmaatschappen = (function () {
     return list;
   }
 
+  function extractLinkedLeden(entryObj) {
+    return normalizeLedenList(Utils.safeField(entryObj, "Lid/Leden"));
+  }
+
   function containsLid(ledenList, lid) {
     for (var i = 0; i < ledenList.length; i++) {
       if (Leden.isSame(lid, ledenList[i])) {
@@ -61,23 +64,19 @@ var Lidmaatschappen = (function () {
 
   /**
    * Determines the membership type from linked Leden entries.
+   * Real-time evaluation ensures newly created entries update immediately after Entry.link().
    *
-   * Execute script in real time: No
+   * Execute script in real time: Yes
    * @example Lidmaatschappen.determineType(field("Lid/Leden"));
    * @param {Array<object>|object|null} leden
    * @returns {string}
    */
   function determineType(leden) {
-    if (Utils.isArrayLike(leden)) {
-      if (leden.length > 1) {
-        return "Familie";
-      }
-      return leden.length === 1 ? "Individueel" : "";
+    var list = normalizeLedenList(leden);
+    if (list.length > 1) {
+      return "Familie";
     }
-    if (leden && typeof leden === "object" && typeof leden.field === "function") {
-      return "Individueel";
-    }
-    return "";
+    return list.length === 1 ? "Individueel" : "";
   }
 
   /**
@@ -90,11 +89,12 @@ var Lidmaatschappen = (function () {
    * @returns {number}
    */
   function calculateBedrag(type, tarieven) {
-    if (typeof type !== "string" || !tarieven || typeof tarieven !== "object") {
+    var normalizedType = Utils.cleanLine(type);
+    if (!normalizedType || !tarieven || typeof tarieven !== "object") {
       return 0;
     }
-    var key = Object.prototype.hasOwnProperty.call(TARIEF_KEY_BY_TYPE, type)
-      ? TARIEF_KEY_BY_TYPE[type]
+    var key = Object.prototype.hasOwnProperty.call(TARIEF_KEY_BY_TYPE, normalizedType)
+      ? TARIEF_KEY_BY_TYPE[normalizedType]
       : null;
     if (!key) {
       return 0;
@@ -175,14 +175,15 @@ var Lidmaatschappen = (function () {
 
   /**
    * Maps a membership status string ("geldig" / "vervallen") to its display color.
+   * Real-time evaluation keeps the color in sync with real-time field("Status").
    *
-   * Execute script in real time: No
+   * Execute script in real time: Yes
    * @example Lidmaatschappen.calculateStatusKleur(field("Status"));
    * @param {string|null} status
    * @returns {string}
    */
   function calculateStatusKleur(status) {
-    return status === "geldig" ? "green" : "red";
+    return Utils.cleanLine(status) === "geldig" ? "green" : "red";
   }
 
   /**
@@ -255,7 +256,13 @@ var Lidmaatschappen = (function () {
    * @returns {{ type: string, start: Date, einde: Date, eindeFormatted: string, lidgeld: number, leden: Array<object>, isExtension: boolean, needsAdditionalFamilyMembers: boolean }|null}
    */
   function buildRenewalPayload(lidmaatschappenEntries, lid, type, clubavondDatum, tarieven) {
-    if (!lid || !Object.prototype.hasOwnProperty.call(TARIEF_KEY_BY_TYPE, type)) {
+    var normalizedType = Utils.cleanLine(type);
+    if (
+      !lid ||
+      typeof lid !== "object" ||
+      typeof lid.field !== "function" ||
+      !Object.prototype.hasOwnProperty.call(TARIEF_KEY_BY_TYPE, normalizedType)
+    ) {
       return null;
     }
     var datum = Utils.toDate(clubavondDatum);
@@ -264,14 +271,15 @@ var Lidmaatschappen = (function () {
     }
     var targetKey = Utils.dayKey(datum);
 
-    var latestEntry = null;
+    var latestLeden = [];
     var latestEinde = null;
     var latestEindeKey = -1;
 
     if (Utils.isArrayLike(lidmaatschappenEntries)) {
       for (var i = 0; i < lidmaatschappenEntries.length; i++) {
         var entryObj = lidmaatschappenEntries[i];
-        if (!entryObj || !containsLid(extractLinkedLeden(entryObj), lid)) {
+        var linkedLeden = entryObj ? extractLinkedLeden(entryObj) : [];
+        if (linkedLeden.length === 0 || !containsLid(linkedLeden, lid)) {
           continue;
         }
         var existingStart = Utils.toDate(Utils.safeField(entryObj, "Start"));
@@ -280,8 +288,14 @@ var Lidmaatschappen = (function () {
         }
         var existingEinde = calculateEinde(existingStart);
         var existingEindeKey = Utils.dayKey(existingEinde);
-        if (existingEindeKey >= targetKey && existingEindeKey > latestEindeKey) {
-          latestEntry = entryObj;
+        if (
+          existingEindeKey >= targetKey &&
+          (existingEindeKey > latestEindeKey ||
+            (existingEindeKey === latestEindeKey &&
+              normalizedType === "Familie" &&
+              linkedLeden.length > latestLeden.length))
+        ) {
+          latestLeden = linkedLeden;
           latestEinde = existingEinde;
           latestEindeKey = existingEindeKey;
         }
@@ -295,24 +309,23 @@ var Lidmaatschappen = (function () {
     var einde = calculateEinde(start);
 
     var ledenToLink = [lid];
-    if (type === "Familie" && latestEntry) {
-      var existingLeden = extractLinkedLeden(latestEntry);
-      for (var j = 0; j < existingLeden.length; j++) {
-        if (!containsLid(ledenToLink, existingLeden[j])) {
-          ledenToLink.push(existingLeden[j]);
+    if (normalizedType === "Familie" && latestLeden.length > 0) {
+      for (var j = 0; j < latestLeden.length; j++) {
+        if (!containsLid(ledenToLink, latestLeden[j])) {
+          ledenToLink.push(latestLeden[j]);
         }
       }
     }
 
     return {
-      type: type,
+      type: normalizedType,
       start: start,
       einde: einde,
       eindeFormatted: formatEinde(einde),
-      lidgeld: calculateBedrag(type, tarieven),
+      lidgeld: calculateBedrag(normalizedType, tarieven),
       leden: ledenToLink,
       isExtension: isExtension,
-      needsAdditionalFamilyMembers: type === "Familie" && ledenToLink.length < 2
+      needsAdditionalFamilyMembers: normalizedType === "Familie" && ledenToLink.length < 2
     };
   }
 

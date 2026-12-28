@@ -42,6 +42,15 @@ var Uitleningen = (function () {
     return months > 0 ? months : 0;
   }
 
+  function isLoanForLidByDate(uitlening, lid, targetKey) {
+    var uitlener = Utils.firstLink(uitlening, "Jaarlid");
+    if (!uitlener || !Leden.isSame(lid, uitlener)) {
+      return false;
+    }
+    var uitKey = Utils.dayKey(Utils.safeField(uitlening, "Uit"));
+    return !(targetKey !== null && uitKey !== null && uitKey > targetKey);
+  }
+
   /**
    * Filters Uitleningen entries for a Lid active on or returned on currentDate.
    *
@@ -61,12 +70,7 @@ var Uitleningen = (function () {
 
     for (var i = 0; i < uitleningenEntries.length; i++) {
       var uitlening = uitleningenEntries[i];
-      var uitlener = Utils.firstLink(uitlening, "Jaarlid");
-      if (!uitlener || !Leden.isSame(lid, uitlener)) {
-        continue;
-      }
-      var uitKey = Utils.dayKey(Utils.safeField(uitlening, "Uit"));
-      if (targetKey !== null && uitKey !== null && uitKey > targetKey) {
+      if (!isLoanForLidByDate(uitlening, lid, targetKey)) {
         continue;
       }
       var rawIn = Utils.safeField(uitlening, "In");
@@ -101,12 +105,7 @@ var Uitleningen = (function () {
 
     for (var i = 0; i < uitleningenEntries.length; i++) {
       var uitlening = uitleningenEntries[i];
-      var uitlener = Utils.firstLink(uitlening, "Jaarlid");
-      if (!uitlener || !Leden.isSame(lid, uitlener)) {
-        continue;
-      }
-      var uitKey = Utils.dayKey(Utils.safeField(uitlening, "Uit"));
-      if (targetKey !== null && uitKey !== null && uitKey > targetKey) {
+      if (!isLoanForLidByDate(uitlening, lid, targetKey)) {
         continue;
       }
       if (Utils.isUnset(Utils.safeField(uitlening, "In"))) {
@@ -143,25 +142,20 @@ var Uitleningen = (function () {
   }
 
   /**
-   * Formats the "Uitgeleende spellen" summary block, or "" when empty.
+   * Formats numbered game summary lines ("1) Title, ...") for Uitleningen entries.
    *
    * Execute script in real time: Yes
-   * @example Uitleningen.formatUitgeleendeSpellen(lijst, tarieven.uitlening, field("Datum"));
+   * @example Uitleningen.formatSpelLines(lijst, field("Datum"));
    * @param {Array<object>|null} uitleningenEntries
-   * @param {number|string|null} tariefPerMaand
    * @param {Date|string|number|null} [referenceDate]
-   * @returns {string}
+   * @returns {Array<string>}
    */
-  function formatUitgeleendeSpellen(uitleningenEntries, tariefPerMaand, referenceDate) {
+  function formatSpelLines(uitleningenEntries, referenceDate) {
     if (!Utils.isArrayLike(uitleningenEntries) || uitleningenEntries.length === 0) {
-      return "";
+      return [];
     }
     var refDate = Utils.toDate(referenceDate);
-    var bedrag = calculateBedrag(uitleningenEntries, tariefPerMaand, refDate);
-    var lines = [
-      "Volgens Uitleningen te betalen: EUR " + bedrag.toFixed(2).replace(".", ","),
-      "Overzicht uitleningen:"
-    ];
+    var lines = [];
 
     for (var i = 0; i < uitleningenEntries.length; i++) {
       var uitlening = uitleningenEntries[i];
@@ -176,6 +170,34 @@ var Uitleningen = (function () {
         status = (dateIn ? ", teruggebracht na " : ", al uitgeleend voor ") + aantal + " maand(en)";
       }
       lines.push((i + 1) + ") " + title + status);
+    }
+    return lines;
+  }
+
+  /**
+   * Formats the "Uitgeleende spellen" summary block, or "" when empty.
+   *
+   * Execute script in real time: Yes
+   * @example Uitleningen.formatUitgeleendeSpellen(lijst, tarieven.uitlening, field("Datum"));
+   * @param {Array<object>|null} uitleningenEntries
+   * @param {number|string|null} tariefPerMaand
+   * @param {Date|string|number|null} [referenceDate]
+   * @returns {string}
+   */
+  function formatUitgeleendeSpellen(uitleningenEntries, tariefPerMaand, referenceDate) {
+    var spelLines = formatSpelLines(uitleningenEntries, referenceDate);
+    if (spelLines.length === 0) {
+      return "";
+    }
+    var refDate = Utils.toDate(referenceDate);
+    var bedrag = calculateBedrag(uitleningenEntries, tariefPerMaand, refDate);
+    var lines = [
+      "Volgens Uitleningen te betalen: EUR " + bedrag.toFixed(2).replace(".", ","),
+      "Overzicht uitleningen:"
+    ];
+
+    for (var i = 0; i < spelLines.length; i++) {
+      lines.push(spelLines[i]);
     }
     return lines.join("\n");
   }
@@ -220,6 +242,7 @@ var Uitleningen = (function () {
     filterForLid: filterForLid,
     filterOpenForLid: filterOpenForLid,
     calculateBedrag: calculateBedrag,
+    formatSpelLines: formatSpelLines,
     formatUitgeleendeSpellen: formatUitgeleendeSpellen,
     switchTeruggebracht: switchTeruggebracht
   };
