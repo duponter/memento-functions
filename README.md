@@ -39,8 +39,8 @@ In a Memento script editor (**JavaScript Field**, **Trigger**, **Action**, **Sha
 1. Select **JavaScript Libraries** (or **Add JavaScript libraries**).
 2. Enable built-in **`moment.min.js`** if the library's header lists `Requires: moment.min.js`.
 3. Switch to the **Repositories** tab and add the folder path(s) you need:
-   - Generic libraries: `github.com/duponter/memento-functions/functions`
-   - Group libraries (e.g. Forum Mortsel): `github.com/duponter/memento-functions/functions/forummortsel`
+   - Generic libraries: `https://github.com/duponter/memento-functions/functions`
+   - Group libraries (e.g. Forum Mortsel): `https://github.com/duponter/memento-functions/functions/forummortsel`
 4. Select the `.js` file(s) for your library (e.g. `aanwezigheden.js`).
 
 ### 2. Call from a JavaScript Field

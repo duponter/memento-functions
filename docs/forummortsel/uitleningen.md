@@ -10,8 +10,8 @@
 In de library **`Uitleningen`** (onder **Scripts**):
 
 1. **JavaScript Libraries → Repositories:**
-   - Voeg `github.com/duponter/memento-functions/functions` toe en selecteer **`utils.js`**.
-   - Voeg `github.com/duponter/memento-functions/functions/forummortsel` toe en selecteer **`leden.js`** en **`uitleningen.js`**.
+   - Voeg `https://github.com/duponter/memento-functions/functions` toe en selecteer **`utils.js`**.
+   - Voeg `https://github.com/duponter/memento-functions/functions/forummortsel` toe en selecteer **`leden.js`** en **`uitleningen.js`**.
    - `moment.min.js` hoeft **niet** aangevinkt te worden.
 
 ---
