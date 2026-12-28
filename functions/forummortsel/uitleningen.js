@@ -83,6 +83,40 @@ var Uitleningen = (function () {
   }
 
   /**
+   * Filters currently open (unreturned) Uitleningen entries for a Lid as of currentDate.
+   *
+   * Execute script in real time: No
+   * @example Uitleningen.filterOpenForLid(uitleningenEntries, lid, datum);
+   * @param {Array<object>|null} uitleningenEntries
+   * @param {object|null} lid
+   * @param {Date|string|number|null} currentDate
+   * @returns {Array<object>}
+   */
+  function filterOpenForLid(uitleningenEntries, lid, currentDate) {
+    if (!Utils.isArrayLike(uitleningenEntries) || !lid) {
+      return [];
+    }
+    var targetKey = Utils.dayKey(currentDate);
+    var open = [];
+
+    for (var i = 0; i < uitleningenEntries.length; i++) {
+      var uitlening = uitleningenEntries[i];
+      var uitlener = Utils.firstLink(uitlening, "Jaarlid");
+      if (!uitlener || !Leden.isSame(lid, uitlener)) {
+        continue;
+      }
+      var uitKey = Utils.dayKey(Utils.safeField(uitlening, "Uit"));
+      if (targetKey !== null && uitKey !== null && uitKey > targetKey) {
+        continue;
+      }
+      if (Utils.isUnset(Utils.safeField(uitlening, "In"))) {
+        open.push(uitlening);
+      }
+    }
+    return open;
+  }
+
+  /**
    * Calculates payable loan amount for returned Uitleningen (as of referenceDate if provided).
    *
    * Execute script in real time: No
@@ -184,6 +218,7 @@ var Uitleningen = (function () {
   return {
     calculatePeriode: calculatePeriode,
     filterForLid: filterForLid,
+    filterOpenForLid: filterOpenForLid,
     calculateBedrag: calculateBedrag,
     formatUitgeleendeSpellen: formatUitgeleendeSpellen,
     switchTeruggebracht: switchTeruggebracht

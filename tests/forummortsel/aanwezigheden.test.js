@@ -5,6 +5,14 @@ const SCRIPTS = [
   "utils.js",
   "sepa-qr.js",
   "forummortsel/leden.js",
+  "forummortsel/lidmaatschappen.js",
+  "forummortsel/uitleningen.js",
+  "forummortsel/aanwezigheden.js",
+];
+const LEGACY_TRIGGER_SCRIPTS = [
+  "utils.js",
+  "sepa-qr.js",
+  "forummortsel/leden.js",
   "forummortsel/uitleningen.js",
   "forummortsel/aanwezigheden.js",
 ];
@@ -30,13 +38,46 @@ function makeLid(voornaam, naam, id = undefined) {
   return mockEntry({ Voornaam: voornaam, Naam: naam }, id);
 }
 
-function makeLoan({ lid, title, uit, returned = null }) {
-  return mockEntry({
-    Jaarlid: lid ? [lid] : [],
-    Spel: title !== undefined ? [mockEntry({ Title: title })] : [],
-    Uit: uit,
-    In: returned,
-  });
+function toJavaArray(items) {
+  const arrLike = { length: items.length };
+  for (let i = 0; i < items.length; i++) {
+    arrLike[i] = items[i];
+  }
+  return arrLike;
+}
+
+function makeLidmaatschap({ leden = [], start = null, lidgeld = 0, id = undefined, rhino = false }) {
+  return mockEntry(
+    {
+      "Lid/Leden": rhino ? toJavaArray(leden) : leden,
+      Start: start,
+      Lidgeld: lidgeld,
+    },
+    id
+  );
+}
+
+function makeAanwezigheid({ lid, datum, hoedanigheid = "Jaarlid", id = undefined, rhino = false }) {
+  return mockEntry(
+    {
+      Lid: rhino ? toJavaArray(lid ? [lid] : []) : lid ? [lid] : [],
+      Datum: datum,
+      Hoedanigheid: hoedanigheid,
+    },
+    id
+  );
+}
+
+function makeLoan({ lid, title, uit, returned = null, id = undefined, rhino = false }) {
+  return mockEntry(
+    {
+      Jaarlid: rhino ? toJavaArray(lid ? [lid] : []) : lid ? [lid] : [],
+      Spel: title !== undefined ? (rhino ? toJavaArray([mockEntry({ Title: title })]) : [mockEntry({ Title: title })]) : [],
+      Uit: uit,
+      In: returned,
+    },
+    id
+  );
 }
 
 function expectedQr({ amount, message = "", houder = "Forum Mortsel vzw", iban = "BE68539007547034", bic = "" }) {
@@ -368,6 +409,472 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         }
       );
       expect(result).toBe(0);
+    });
+
+    test("existing calculateReadOnlyFields still works without lidmaatschappen.js loaded", () => {
+      const { Aanwezigheden: TriggerAanwezigheden } = loadFunctions(LEGACY_TRIGGER_SCRIPTS, { now: FIXED_NOW });
+      const jan = makeLid("Jan", "Peeters", "lid-1");
+      const entry = mockEntry({
+        Hoedanigheid: "Eénmalig",
+        Uitleningen: 0,
+        Lid: [jan],
+        Datum: CLUBAVOND,
+      });
+      const res = TriggerAanwezigheden.calculateReadOnlyFields(entry, [], DEFAULT_TARIEVEN, DEFAULT_REKENING);
+      expect(res.bijdrage).toBe(2);
+      expect(res.totaal).toBe(2);
+    });
+  });
+
+  describe("findForLidOnDate and hasPriorAanwezigheid", () => {
+    const jan = makeLid("Jan", "Peeters", "lid-1");
+    const an = makeLid("An", "De Vries", "lid-2");
+
+    const priorVisit = makeAanwezigheid({ lid: jan, datum: new Date(2026, 2, 13, 20, 0), id: "a-1" });
+    const sameDayVisit = makeAanwezigheid({ lid: jan, datum: new Date(2026, 3, 17, 19, 30), id: "a-2" });
+    const futureVisit = makeAanwezigheid({ lid: jan, datum: new Date(2026, 4, 15, 20, 0), id: "a-3" });
+    const otherVisit = makeAanwezigheid({ lid: an, datum: new Date(2026, 3, 17, 20, 0), id: "a-4" });
+
+    test("findForLidOnDate matches by calendar day and supports Rhino Entry[] wrappers", () => {
+      const rhinoEntries = toJavaArray([
+        makeAanwezigheid({ lid: jan, datum: new Date(2026, 3, 17, 18, 0), id: "a-rhino", rhino: true }),
+        otherVisit,
+      ]);
+
+      expect(Aanwezigheden.findForLidOnDate([priorVisit, sameDayVisit, futureVisit, otherVisit], jan, CLUBAVOND)).toBe(
+        sameDayVisit
+      );
+      expect(Aanwezigheden.findForLidOnDate([priorVisit, futureVisit, otherVisit], jan, CLUBAVOND)).toBeNull();
+      expect(Aanwezigheden.findForLidOnDate(rhinoEntries, jan, CLUBAVOND).id).toBe("a-rhino");
+      expect(Aanwezigheden.findForLidOnDate(null, jan, CLUBAVOND)).toBeNull();
+      expect(Aanwezigheden.findForLidOnDate([sameDayVisit], null, CLUBAVOND)).toBeNull();
+      expect(Aanwezigheden.findForLidOnDate([sameDayVisit], jan, null)).toBeNull();
+    });
+
+    test("hasPriorAanwezigheid counts strictly earlier visits and ignores same-day or future visits", () => {
+      expect(Aanwezigheden.hasPriorAanwezigheid([priorVisit], jan, CLUBAVOND)).toBe(true);
+      expect(Aanwezigheden.hasPriorAanwezigheid([sameDayVisit, futureVisit, otherVisit], jan, CLUBAVOND)).toBe(false);
+      expect(Aanwezigheden.hasPriorAanwezigheid([sameDayVisit], jan, null)).toBe(true);
+      expect(
+        Aanwezigheden.hasPriorAanwezigheid(
+          toJavaArray([makeAanwezigheid({ lid: jan, datum: new Date(2026, 1, 14), rhino: true })]),
+          jan,
+          CLUBAVOND
+        )
+      ).toBe(true);
+      expect(Aanwezigheden.hasPriorAanwezigheid(null, jan, CLUBAVOND)).toBe(false);
+      expect(Aanwezigheden.hasPriorAanwezigheid([priorVisit], null, CLUBAVOND)).toBe(false);
+    });
+  });
+
+  describe("resolveHoedanigheid", () => {
+    test.each([
+      ["Automatisch: active member -> Jaarlid", "Automatisch", true, false, "Jaarlid"],
+      ["Automatisch: first visit without membership -> Eerste deelname", "Automatisch", false, false, "Eerste deelname"],
+      ["Automatisch: returning visitor without membership -> Eénmalig", "Automatisch", false, true, "Eénmalig"],
+      ["empty string behaves like Automatisch", "", false, false, "Eerste deelname"],
+      ["null behaves like Automatisch", null, true, true, "Jaarlid"],
+      ["unrecognized value falls back to Automatisch", "Onbekend", false, true, "Eénmalig"],
+      ["explicit override to Eerste deelname", "Eerste deelname", false, true, "Eerste deelname"],
+      ["explicit override to Eénmalig", "Eénmalig", false, false, "Eénmalig"],
+      ["explicit override to Jaarlid", "Jaarlid", false, true, "Jaarlid"],
+      ["explicit Nieuw jaarlid", "Nieuw jaarlid", false, false, "Nieuw jaarlid"],
+      ["explicit Nieuw jaarlid - familie with surrounding whitespace", " Nieuw jaarlid - familie ", true, true, "Nieuw jaarlid - familie"],
+    ])("%s", (_name, requested, hasActive, hasPrior, expected) => {
+      expect(Aanwezigheden.resolveHoedanigheid(requested, hasActive, hasPrior)).toBe(expected);
+    });
+  });
+
+  describe("planCheckIn", () => {
+    const jan = makeLid("Jan", "Peeters", "lid-1");
+    const an = makeLid("An", "Peeters", "lid-2");
+    const sofie = makeLid("Sofie", "Janssens", "lid-3");
+
+    test("plans a free first visit (Eerste deelname) when Lid has 0 prior Aanwezigheden and no active membership", () => {
+      const plan = Aanwezigheden.planCheckIn(sofie, CLUBAVOND, {
+        hoedanigheid: "Automatisch",
+        aanwezighedenEntries: [],
+        lidmaatschappenEntries: [],
+        uitleningenEntries: [],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+
+      expect(plan.ok).toBe(true);
+      expect(plan.hoedanigheid).toBe("Eerste deelname");
+      expect(plan.isOverride).toBe(false);
+      expect(plan.hasPriorVisit).toBe(false);
+      expect(plan.hasActiveLidmaatschap).toBe(false);
+      expect(plan.lidmaatschap).toBeNull();
+      expect(plan.uitleningenToReturn).toEqual([]);
+      expect(plan.aanwezigheid).toEqual({
+        datum: new Date(2026, 3, 17),
+        beschrijving: "",
+        hoedanigheid: "Eerste deelname",
+        bijdrage: 0,
+        uitleningen: 0,
+        totaal: 0,
+        betaling: "",
+        uitgeleendeSpellen: "",
+      });
+      expect(plan.summaryTitle).toBe("Check-in: Sofie Janssens");
+      expect(plan.summaryText).toContain("Hoedanigheid: Eerste deelname");
+      expect(plan.summaryText).toContain("Avondbijdrage (Eerste deelname): EUR 0,00");
+      expect(plan.summaryText).toContain("Totaal te betalen: EUR 0,00");
+      expect(plan.summaryText).toContain("Geen betaling vereist.");
+    });
+
+    test("allows overriding Eerste deelname to Eénmalig (and vice versa)", () => {
+      const overrideToPaid = Aanwezigheden.planCheckIn(sofie, CLUBAVOND, {
+        hoedanigheid: "Eénmalig",
+        aanwezighedenEntries: [],
+        lidmaatschappenEntries: [],
+        uitleningenEntries: [],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+      expect(overrideToPaid.ok).toBe(true);
+      expect(overrideToPaid.hoedanigheid).toBe("Eénmalig");
+      expect(overrideToPaid.isOverride).toBe(true);
+      expect(overrideToPaid.aanwezigheid.totaal).toBe(2);
+      expect(overrideToPaid.aanwezigheid.betaling).toBe(
+        expectedQr({ amount: "EUR2", message: "Forum Mortsel Clubavond Sofie Janssens" })
+      );
+
+      const overrideToFirst = Aanwezigheden.planCheckIn(sofie, CLUBAVOND, {
+        hoedanigheid: "Eerste deelname",
+        aanwezighedenEntries: [makeAanwezigheid({ lid: sofie, datum: new Date(2026, 2, 13) })],
+        lidmaatschappenEntries: [],
+        uitleningenEntries: [],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+      expect(overrideToFirst.hoedanigheid).toBe("Eerste deelname");
+      expect(overrideToFirst.isOverride).toBe(true);
+      expect(overrideToFirst.aanwezigheid.totaal).toBe(0);
+    });
+
+    test("plans a returning visitor (Eénmalig) with EUR 2 SEPA QR", () => {
+      const plan = Aanwezigheden.planCheckIn(sofie, CLUBAVOND, {
+        aanwezighedenEntries: [makeAanwezigheid({ lid: sofie, datum: new Date(2026, 2, 13) })],
+        lidmaatschappenEntries: [],
+        uitleningenEntries: [],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+
+      expect(plan.ok).toBe(true);
+      expect(plan.hoedanigheid).toBe("Eénmalig");
+      expect(plan.hasPriorVisit).toBe(true);
+      expect(plan.aanwezigheid.bijdrage).toBe(2);
+      expect(plan.aanwezigheid.totaal).toBe(2);
+      expect(plan.summaryText).toContain("SEPA QR staat klaar op de nieuwe Aanwezigheid");
+    });
+
+    test("evaluates active Jaarlid historically on past clubavond date even when clock is after expiration", () => {
+      const { Aanwezigheden: FutureAanwezigheden } = loadFunctions(SCRIPTS, {
+        now: new Date(2028, 0, 15),
+      });
+      const membership = makeLidmaatschap({
+        leden: [jan],
+        start: new Date(2025, 11, 19), // active through Nov 27 2026
+        lidgeld: 12,
+      });
+
+      const plan = FutureAanwezigheden.planCheckIn(jan, CLUBAVOND, {
+        aanwezighedenEntries: [],
+        lidmaatschappenEntries: [membership],
+        uitleningenEntries: [],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+
+      expect(plan.ok).toBe(true);
+      expect(plan.hoedanigheid).toBe("Jaarlid");
+      expect(plan.hasActiveLidmaatschap).toBe(true);
+      expect(plan.aanwezigheid.totaal).toBe(0);
+    });
+
+    test("bills pre-returned games and shows open-loan tip when alleUitleningenTerug is false", () => {
+      const membership = makeLidmaatschap({ leden: [jan], start: new Date(2025, 11, 19) });
+      const returnedToday = makeLoan({
+        lid: jan,
+        title: "Wingspan",
+        uit: new Date(2026, 0, 10),
+        returned: new Date(2026, 3, 17),
+        id: "u-1",
+      });
+      const stillOpen = makeLoan({
+        lid: jan,
+        title: "Catan",
+        uit: new Date(2026, 1, 14),
+        id: "u-2",
+      });
+
+      const plan = Aanwezigheden.planCheckIn(jan, CLUBAVOND, {
+        alleUitleningenTerug: false,
+        aanwezighedenEntries: [],
+        lidmaatschappenEntries: [membership],
+        uitleningenEntries: [returnedToday, stillOpen],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+
+      expect(plan.ok).toBe(true);
+      expect(plan.hoedanigheid).toBe("Jaarlid");
+      expect(plan.uitleningenToReturn).toEqual([]);
+      expect(plan.returnedUitleningenCount).toBe(1);
+      expect(plan.openUitleningenCount).toBe(1);
+      expect(plan.aanwezigheid.uitleningen).toBe(3);
+      expect(plan.aanwezigheid.totaal).toBe(3);
+      expect(plan.aanwezigheid.betaling).toBe(
+        expectedQr({ amount: "EUR3", message: "Forum Mortsel Uitleningen Jan Peeters" })
+      );
+      expect(plan.summaryText).toContain("Uitleningen (1 teruggebracht): EUR 3,00");
+      expect(plan.summaryText).toContain("Nog 1 openstaande uitlening(en)");
+      expect(plan.summaryText).toContain("1) Wingspan, teruggebracht na 3 maand(en)");
+      expect(plan.summaryText).toContain("2) Catan, al uitgeleend voor 2 maand(en)");
+    });
+
+    test("marks all open loans for return when alleUitleningenTerug is true without mutating input entries", () => {
+      const membership = makeLidmaatschap({ leden: [jan], start: new Date(2025, 11, 19) });
+      const returnedToday = makeLoan({
+        lid: jan,
+        title: "Wingspan",
+        uit: new Date(2026, 0, 10),
+        returned: new Date(2026, 3, 17),
+        id: "u-1",
+      });
+      const openLoan = makeLoan({
+        lid: jan,
+        title: "Catan",
+        uit: new Date(2026, 1, 14),
+        id: "u-2",
+      });
+
+      const plan = Aanwezigheden.planCheckIn(jan, CLUBAVOND, {
+        alleUitleningenTerug: true,
+        aanwezighedenEntries: [],
+        lidmaatschappenEntries: [membership],
+        uitleningenEntries: [returnedToday, openLoan],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+
+      expect(plan.ok).toBe(true);
+      expect(plan.uitleningenToReturn).toEqual([openLoan]);
+      expect(openLoan.field("In")).toBeNull(); // pure: input entry not mutated
+      expect(plan.returnedUitleningenCount).toBe(2);
+      expect(plan.openUitleningenCount).toBe(0);
+      expect(plan.aanwezigheid.uitleningen).toBe(5);
+      expect(plan.aanwezigheid.totaal).toBe(5);
+      expect(plan.aanwezigheid.betaling).toBe(
+        expectedQr({ amount: "EUR5", message: "Forum Mortsel Uitleningen Jan Peeters" })
+      );
+      expect(plan.summaryText).toContain("Uitleningen (2 teruggebracht): EUR 5,00");
+      expect(plan.summaryText).toContain("Overzicht spellen:");
+      expect(plan.summaryText).toContain("2) Catan, teruggebracht na 2 maand(en)");
+    });
+
+    test("plans brand-new Nieuw jaarlid - familie with family-member reminder", () => {
+      const plan = Aanwezigheden.planCheckIn(jan, CLUBAVOND, {
+        hoedanigheid: "Nieuw jaarlid - familie",
+        aanwezighedenEntries: [],
+        lidmaatschappenEntries: [],
+        uitleningenEntries: [],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+
+      expect(plan.ok).toBe(true);
+      expect(plan.lidmaatschap).not.toBeNull();
+      expect(plan.lidmaatschap.type).toBe("Familie");
+      expect(plan.lidmaatschap.isExtension).toBe(false);
+      expect(plan.lidmaatschap.needsAdditionalFamilyMembers).toBe(true);
+      expect(plan.lidmaatschap.leden).toEqual([jan]);
+      expect(plan.lidmaatschap.lidgeld).toBe(18);
+      expect(plan.aanwezigheid.bijdrage).toBe(18);
+      expect(plan.aanwezigheid.totaal).toBe(18);
+      expect(plan.aanwezigheid.betaling).toBe(
+        expectedQr({ amount: "EUR18", message: "Forum Mortsel Jaarlid familie Jan Peeters" })
+      );
+      expect(plan.summaryText).toContain("Lidmaatschap (Familie): EUR 18,00");
+      expect(plan.summaryText).toContain("Geldig: 17/04/2026 t.e.m. 26/03/2027");
+      expect(plan.summaryText).toContain("voeg overige gezinsleden nog toe");
+    });
+
+    test("extends active Familie membership seamlessly (+1 year) and preserves family members", () => {
+      const activeFamily = makeLidmaatschap({
+        leden: [jan, an],
+        start: new Date(2025, 11, 19), // ends Nov 27 2026
+        lidgeld: 18,
+      });
+      const plan = Aanwezigheden.planCheckIn(jan, new Date(2026, 9, 23), {
+        hoedanigheid: "Nieuw jaarlid - familie",
+        aanwezighedenEntries: [],
+        lidmaatschappenEntries: [activeFamily],
+        uitleningenEntries: [],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+
+      expect(plan.ok).toBe(true);
+      expect(plan.lidmaatschap.isExtension).toBe(true);
+      expect(plan.lidmaatschap.start).toEqual(new Date(2026, 11, 1));
+      expect(plan.lidmaatschap.einde).toEqual(new Date(2027, 10, 26, 23, 59, 59, 999));
+      expect(plan.lidmaatschap.leden).toEqual([jan, an]);
+      expect(plan.lidmaatschap.needsAdditionalFamilyMembers).toBe(false);
+      expect(plan.summaryText).toContain("Verlenging lidmaatschap (Familie): EUR 18,00");
+      expect(plan.summaryText).toContain("Geldig: 01/12/2026 t.e.m. 26/11/2027");
+      expect(plan.summaryText).not.toContain("voeg overige gezinsleden nog toe");
+    });
+
+    test("marks returned loan for expired member checking in as Eénmalig while normalizing loan fee to 0", () => {
+      const openLoan = makeLoan({ lid: jan, title: "Catan", uit: new Date(2026, 1, 14), id: "u-exp" });
+      const plan = Aanwezigheden.planCheckIn(jan, CLUBAVOND, {
+        alleUitleningenTerug: true,
+        aanwezighedenEntries: [makeAanwezigheid({ lid: jan, datum: new Date(2026, 1, 14) })],
+        lidmaatschappenEntries: [],
+        uitleningenEntries: [openLoan],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+
+      expect(plan.ok).toBe(true);
+      expect(plan.hoedanigheid).toBe("Eénmalig");
+      expect(plan.uitleningenToReturn).toEqual([openLoan]);
+      expect(plan.aanwezigheid.uitleningen).toBe(0);
+      expect(plan.aanwezigheid.totaal).toBe(2);
+    });
+
+    test("prevents duplicate check-in on the same clubavond date", () => {
+      const existing = makeAanwezigheid({ lid: jan, datum: new Date(2026, 3, 17, 19, 45), id: "a-existing" });
+      const plan = Aanwezigheden.planCheckIn(jan, CLUBAVOND, {
+        aanwezighedenEntries: [existing],
+        lidmaatschappenEntries: [],
+        uitleningenEntries: [],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+
+      expect(plan).toEqual({
+        ok: false,
+        duplicate: true,
+        existingEntry: existing,
+        error: "Jan Peeters is al ingecheckt op 17/04/2026.",
+      });
+    });
+
+    test("supports Rhino Java array-like Entry[] wrappers across all input lists and links", () => {
+      const rhinoMembership = makeLidmaatschap({
+        leden: [jan, an],
+        start: new Date(2025, 11, 19),
+        rhino: true,
+      });
+      const rhinoLoan = makeLoan({
+        lid: jan,
+        title: "Wingspan",
+        uit: new Date(2026, 0, 10),
+        rhino: true,
+      });
+      const rhinoPrior = makeAanwezigheid({
+        lid: jan,
+        datum: new Date(2026, 2, 13),
+        rhino: true,
+      });
+
+      const plan = Aanwezigheden.planCheckIn(jan, CLUBAVOND, {
+        alleUitleningenTerug: true,
+        aanwezighedenEntries: toJavaArray([rhinoPrior]),
+        lidmaatschappenEntries: toJavaArray([rhinoMembership]),
+        uitleningenEntries: toJavaArray([rhinoLoan]),
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+
+      expect(plan.ok).toBe(true);
+      expect(plan.hoedanigheid).toBe("Jaarlid");
+      expect(plan.uitleningenToReturn).toEqual([rhinoLoan]);
+      expect(plan.aanwezigheid.uitleningen).toBe(3);
+      expect(plan.aanwezigheid.totaal).toBe(3);
+    });
+
+    test("matches Aanwezigheden.calculateReadOnlyFields identically after applying returned loans", () => {
+      const activeMembership = makeLidmaatschap({
+        leden: [jan],
+        start: new Date(2025, 11, 19),
+      });
+      const openLoan = makeLoan({
+        lid: jan,
+        title: "Wingspan",
+        uit: new Date(2026, 1, 14),
+        id: "u-parity",
+      });
+
+      const plan = Aanwezigheden.planCheckIn(jan, CLUBAVOND, {
+        hoedanigheid: "Nieuw jaarlid",
+        alleUitleningenTerug: true,
+        aanwezighedenEntries: [],
+        lidmaatschappenEntries: [activeMembership],
+        uitleningenEntries: [openLoan],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+
+      expect(plan.ok).toBe(true);
+      expect(plan.aanwezigheid.bijdrage).toBe(12);
+      expect(plan.aanwezigheid.uitleningen).toBe(2);
+      expect(plan.aanwezigheid.totaal).toBe(14);
+      expect(plan.lidmaatschap.isExtension).toBe(true);
+
+      // Simulate DB state after Action script applies plan
+      const updatedLoan = makeLoan({
+        lid: jan,
+        title: "Wingspan",
+        uit: new Date(2026, 1, 14),
+        returned: plan.datum,
+        id: "u-parity",
+      });
+      const createdAanwezigheid = mockEntry({
+        Datum: plan.aanwezigheid.datum,
+        Lid: [jan],
+        Hoedanigheid: plan.aanwezigheid.hoedanigheid,
+        Uitleningen: plan.aanwezigheid.uitleningen,
+      });
+
+      const recalculated = Aanwezigheden.calculateReadOnlyFields(
+        createdAanwezigheid,
+        [updatedLoan],
+        DEFAULT_TARIEVEN,
+        DEFAULT_REKENING
+      );
+
+      expect(recalculated).toEqual({
+        bijdrage: plan.aanwezigheid.bijdrage,
+        uitleningen: plan.aanwezigheid.uitleningen,
+        totaal: plan.aanwezigheid.totaal,
+        betaling: plan.aanwezigheid.betaling,
+        uitgeleendeSpellen: plan.aanwezigheid.uitgeleendeSpellen,
+      });
+    });
+
+    test("handles missing lid, missing clubavondDatum (falls back to fixed clock), and missing rekening", () => {
+      expect(Aanwezigheden.planCheckIn(null, CLUBAVOND)).toEqual({
+        ok: false,
+        duplicate: false,
+        existingEntry: null,
+        error: "Geen lid geselecteerd.",
+      });
+
+      const plan = Aanwezigheden.planCheckIn(sofie, null, {
+        hoedanigheid: "Eénmalig",
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: null,
+      });
+      expect(plan.ok).toBe(true);
+      expect(plan.datum).toEqual(new Date(2026, 5, 10));
+      expect(plan.aanwezigheid.betaling).toBe("");
+      expect(plan.summaryText).toContain("Geen SEPA QR gegenereerd");
     });
   });
 });

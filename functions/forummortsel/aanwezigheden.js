@@ -1,7 +1,7 @@
 /**
  * Memento Database functions for Forum Mortsel — Aanwezigheden.
  *
- * Requires: utils.js, sepa-qr.js, forummortsel/uitleningen.js
+ * Requires: utils.js, sepa-qr.js, forummortsel/leden.js, forummortsel/lidmaatschappen.js, forummortsel/uitleningen.js
  * Docs: docs/forummortsel/aanwezigheden.md
  */
 var Aanwezigheden = (function () {
@@ -14,6 +14,53 @@ var Aanwezigheden = (function () {
   };
 
   var UITLENING_TOEGESTAAN = ["Jaarlid", "Nieuw jaarlid", "Nieuw jaarlid - familie"];
+
+  var LIDMAATSCHAP_TYPE_BY_HOEDANIGHEID = {
+    "Nieuw jaarlid": "Individueel",
+    "Nieuw jaarlid - familie": "Familie"
+  };
+
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  function formatDateDMY(date) {
+    return pad2(date.getDate()) + "/" + pad2(date.getMonth() + 1) + "/" + date.getFullYear();
+  }
+
+  function formatEuro(amount) {
+    return "EUR " + Utils.roundCurrency(Utils.toAmount(amount)).toFixed(2).replace(".", ",");
+  }
+
+  function isSameEntryRef(a, b) {
+    if (a === b) {
+      return true;
+    }
+    if (!a || !b) {
+      return false;
+    }
+    var hasIdA = a.id !== null && a.id !== undefined && String(a.id) !== "";
+    var hasIdB = b.id !== null && b.id !== undefined && String(b.id) !== "";
+    return hasIdA && hasIdB && String(a.id) === String(b.id);
+  }
+
+  function listContainsEntry(list, target) {
+    for (var i = 0; i < list.length; i++) {
+      if (isSameEntryRef(list[i], target)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function wrapReturnedEntry(uitlening, returnDate) {
+    return {
+      id: uitlening.id,
+      field: function (name) {
+        return name === "In" ? returnDate : uitlening.field(name);
+      }
+    };
+  }
 
   function buildTransferMessage(voornaam, naam, label, uitleningen) {
     var words = ["Forum Mortsel"];
@@ -141,10 +188,290 @@ var Aanwezigheden = (function () {
     };
   }
 
+  /**
+   * Finds an existing Aanwezigheid entry for a Lid on targetDate (same calendar day), or null.
+   *
+   * Execute script in real time: No
+   * @example Aanwezigheden.findForLidOnDate(libByName("Aanwezigheden").entries(), lid, datum);
+   * @param {Array<object>|null} aanwezighedenEntries
+   * @param {object|null} lid
+   * @param {Date|string|number|null} targetDate
+   * @returns {object|null}
+   */
+  function findForLidOnDate(aanwezighedenEntries, lid, targetDate) {
+    var targetKey = Utils.dayKey(targetDate);
+    if (!Utils.isArrayLike(aanwezighedenEntries) || !lid || targetKey === null) {
+      return null;
+    }
+    for (var i = 0; i < aanwezighedenEntries.length; i++) {
+      var item = aanwezighedenEntries[i];
+      var linkedLid = Utils.firstLink(item, "Lid");
+      if (!linkedLid || !Leden.isSame(lid, linkedLid)) {
+        continue;
+      }
+      if (Utils.dayKey(Utils.safeField(item, "Datum")) === targetKey) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Returns true if the Lid has at least one Aanwezigheid entry strictly before targetDate
+   * (or any linked Aanwezigheid when targetDate is unset).
+   *
+   * Execute script in real time: No
+   * @example Aanwezigheden.hasPriorAanwezigheid(libByName("Aanwezigheden").entries(), lid, datum);
+   * @param {Array<object>|null} aanwezighedenEntries
+   * @param {object|null} lid
+   * @param {Date|string|number|null} [targetDate]
+   * @returns {boolean}
+   */
+  function hasPriorAanwezigheid(aanwezighedenEntries, lid, targetDate) {
+    if (!Utils.isArrayLike(aanwezighedenEntries) || !lid) {
+      return false;
+    }
+    var targetKey = Utils.dayKey(targetDate);
+    for (var i = 0; i < aanwezighedenEntries.length; i++) {
+      var item = aanwezighedenEntries[i];
+      var linkedLid = Utils.firstLink(item, "Lid");
+      if (!linkedLid || !Leden.isSame(lid, linkedLid)) {
+        continue;
+      }
+      if (targetKey === null) {
+        return true;
+      }
+      var itemKey = Utils.dayKey(Utils.safeField(item, "Datum"));
+      if (itemKey !== null && itemKey < targetKey) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Resolves Hoedanigheid from an optional override ("Automatisch" or empty uses domain rules).
+   *
+   * Execute script in real time: No
+   * @example Aanwezigheden.resolveHoedanigheid(arg("Hoedanigheid"), isActive, hasPriorVisit);
+   * @param {string|null} requestedHoedanigheid
+   * @param {boolean} hasActiveLidmaatschap
+   * @param {boolean} hasPriorVisit
+   * @returns {string}
+   */
+  function resolveHoedanigheid(requestedHoedanigheid, hasActiveLidmaatschap, hasPriorVisit) {
+    if (typeof requestedHoedanigheid === "string") {
+      var trimmed = requestedHoedanigheid.trim();
+      if (Object.prototype.hasOwnProperty.call(BIJDRAGE_CONFIG, trimmed)) {
+        return trimmed;
+      }
+    }
+    if (hasActiveLidmaatschap) {
+      return "Jaarlid";
+    }
+    return hasPriorVisit ? "Eénmalig" : "Eerste deelname";
+  }
+
+  /**
+   * Builds a complete, side-effect-free check-in plan for the cross-platform Aanwezigheid Wizard.
+   * Falls back to current date when both clubavondDatum and options.referenceDate are unset.
+   *
+   * Execute script in real time: Yes
+   * @example Aanwezigheden.planCheckIn(entry(), arg("Datum"), opts);
+   * @param {object|null} lid
+   * @param {Date|string|number|null} clubavondDatum
+   * @param {{ hoedanigheid?: string, alleUitleningenTerug?: boolean, beschrijving?: string, aanwezighedenEntries?: Array<object>, lidmaatschappenEntries?: Array<object>, uitleningenEntries?: Array<object>, tarieven?: object, rekening?: object, referenceDate?: Date|string|number }|null} [options]
+   * @returns {object}
+   */
+  function planCheckIn(lid, clubavondDatum, options) {
+    if (!lid || typeof lid !== "object" || typeof lid.field !== "function") {
+      return {
+        ok: false,
+        duplicate: false,
+        existingEntry: null,
+        error: "Geen lid geselecteerd."
+      };
+    }
+
+    var opts = options && typeof options === "object" ? options : {};
+    var rawDate = Utils.toDate(clubavondDatum) || Utils.toDate(opts.referenceDate) || new Date();
+    var datum = new Date(rawDate.getFullYear(), rawDate.getMonth(), rawDate.getDate());
+    var datumKey = Utils.dayKey(datum);
+    var lidNaam = Leden.fullName(lid);
+
+    var existingEntry = findForLidOnDate(opts.aanwezighedenEntries, lid, datum);
+    if (existingEntry) {
+      return {
+        ok: false,
+        duplicate: true,
+        existingEntry: existingEntry,
+        error: (lidNaam || "Dit lid") + " is al ingecheckt op " + formatDateDMY(datum) + "."
+      };
+    }
+
+    var activeLidmaatschap = Lidmaatschappen.findActiveForLid(opts.lidmaatschappenEntries, lid, datum);
+    var hasPriorVisit = hasPriorAanwezigheid(opts.aanwezighedenEntries, lid, datum);
+
+    var requested = typeof opts.hoedanigheid === "string" ? opts.hoedanigheid.trim() : "";
+    var isOverride = Object.prototype.hasOwnProperty.call(BIJDRAGE_CONFIG, requested);
+    var hoedanigheid = resolveHoedanigheid(requested, activeLidmaatschap !== null, hasPriorVisit);
+
+    var lidmaatschapType = Object.prototype.hasOwnProperty.call(LIDMAATSCHAP_TYPE_BY_HOEDANIGHEID, hoedanigheid)
+      ? LIDMAATSCHAP_TYPE_BY_HOEDANIGHEID[hoedanigheid]
+      : null;
+    var lidmaatschapPlan = lidmaatschapType
+      ? Lidmaatschappen.buildRenewalPayload(
+          opts.lidmaatschappenEntries,
+          lid,
+          lidmaatschapType,
+          datum,
+          opts.tarieven
+        )
+      : null;
+
+    var openUitleningen = Uitleningen.filterOpenForLid(opts.uitleningenEntries, lid, datum);
+    var uitleningenToReturn = opts.alleUitleningenTerug === true ? openUitleningen : [];
+
+    var relevantUitleningen = Uitleningen.filterForLid(opts.uitleningenEntries, lid, datum);
+    var effectiveUitleningen = [];
+    var returnedCount = 0;
+    var remainingOpenCount = 0;
+
+    for (var i = 0; i < relevantUitleningen.length; i++) {
+      var loan = relevantUitleningen[i];
+      var effectiveLoan = listContainsEntry(uitleningenToReturn, loan)
+        ? wrapReturnedEntry(loan, datum)
+        : loan;
+      effectiveUitleningen.push(effectiveLoan);
+
+      var inKey = Utils.dayKey(Utils.safeField(effectiveLoan, "In"));
+      if (inKey !== null && inKey <= datumKey) {
+        returnedCount += 1;
+      } else {
+        remainingOpenCount += 1;
+      }
+    }
+
+    var tarieven = opts.tarieven && typeof opts.tarieven === "object" ? opts.tarieven : null;
+    var uitleningTarief = tarieven ? tarieven.uitlening : 0;
+    var rawLoanBedrag = Uitleningen.calculateBedrag(effectiveUitleningen, uitleningTarief, datum);
+    var uitleningenBedrag = normalizeUitleningenBedrag(hoedanigheid, rawLoanBedrag);
+    var uitgeleendeSpellen = Uitleningen.formatUitgeleendeSpellen(effectiveUitleningen, uitleningTarief, datum);
+
+    var bijdrage = bijdrageForHoedanigheid(hoedanigheid, tarieven);
+    var totaal = Utils.roundCurrency(bijdrage.bedrag + uitleningenBedrag);
+    var betaling = createBetalingQR(
+      Utils.safeField(lid, "Voornaam"),
+      Utils.safeField(lid, "Naam"),
+      hoedanigheid,
+      uitleningenBedrag,
+      tarieven,
+      opts.rekening
+    );
+
+    var summaryTitle = lidNaam ? "Check-in: " + lidNaam : "Check-in voltooid";
+    var lines = [
+      "Datum: " + formatDateDMY(datum),
+      "Hoedanigheid: " + hoedanigheid,
+      ""
+    ];
+
+    if (lidmaatschapPlan) {
+      lines.push(
+        (lidmaatschapPlan.isExtension ? "Verlenging lidmaatschap (" : "Lidmaatschap (") +
+          lidmaatschapPlan.type +
+          "): " +
+          formatEuro(bijdrage.bedrag)
+      );
+      lines.push(
+        "Geldig: " +
+          formatDateDMY(lidmaatschapPlan.start) +
+          " t.e.m. " +
+          formatDateDMY(lidmaatschapPlan.einde)
+      );
+    } else {
+      lines.push("Avondbijdrage (" + hoedanigheid + "): " + formatEuro(bijdrage.bedrag));
+    }
+
+    if (returnedCount > 0 || uitleningenBedrag > 0) {
+      lines.push("Uitleningen (" + returnedCount + " teruggebracht): " + formatEuro(uitleningenBedrag));
+    }
+
+    lines.push("Totaal te betalen: " + formatEuro(totaal));
+
+    if (lidmaatschapPlan && lidmaatschapPlan.needsAdditionalFamilyMembers) {
+      lines.push("");
+      lines.push("Let op: voeg overige gezinsleden nog toe aan dit lidmaatschap in Lidmaatschappen.");
+    }
+
+    if (uitgeleendeSpellen) {
+      var gameLines = uitgeleendeSpellen.split("\n").slice(2);
+      if (gameLines.length > 0) {
+        lines.push("");
+        if (remainingOpenCount > 0) {
+          lines.push(
+            "Nog " +
+              remainingOpenCount +
+              " openstaande uitlening(en) (zet losse terugbrengingen eerst op Teruggebracht in Uitleningen):"
+          );
+        } else {
+          lines.push("Overzicht spellen:");
+        }
+        for (var j = 0; j < gameLines.length; j++) {
+          lines.push(gameLines[j]);
+        }
+      }
+    }
+
+    lines.push("");
+    if (totaal > 0) {
+      lines.push(
+        betaling
+          ? "SEPA QR staat klaar op de nieuwe Aanwezigheid (open in Aanwezigheden op iOS)."
+          : "Geen SEPA QR gegenereerd (controleer rekeninggegevens)."
+      );
+    } else {
+      lines.push("Geen betaling vereist.");
+    }
+
+    return {
+      ok: true,
+      duplicate: false,
+      existingEntry: null,
+      error: "",
+      datum: datum,
+      lidNaam: lidNaam,
+      hoedanigheid: hoedanigheid,
+      isOverride: isOverride,
+      hasActiveLidmaatschap: activeLidmaatschap !== null,
+      hasPriorVisit: hasPriorVisit,
+      lidmaatschap: lidmaatschapPlan,
+      uitleningenToReturn: uitleningenToReturn,
+      returnedUitleningenCount: returnedCount,
+      openUitleningenCount: remainingOpenCount,
+      aanwezigheid: {
+        datum: datum,
+        beschrijving: Utils.cleanLine(opts.beschrijving),
+        hoedanigheid: hoedanigheid,
+        bijdrage: bijdrage.bedrag,
+        uitleningen: uitleningenBedrag,
+        totaal: totaal,
+        betaling: betaling,
+        uitgeleendeSpellen: uitgeleendeSpellen
+      },
+      summaryTitle: summaryTitle,
+      summaryText: lines.join("\n")
+    };
+  }
+
   return {
     bijdrageForHoedanigheid: bijdrageForHoedanigheid,
     normalizeUitleningenBedrag: normalizeUitleningenBedrag,
     createBetalingQR: createBetalingQR,
-    calculateReadOnlyFields: calculateReadOnlyFields
+    calculateReadOnlyFields: calculateReadOnlyFields,
+    findForLidOnDate: findForLidOnDate,
+    hasPriorAanwezigheid: hasPriorAanwezigheid,
+    resolveHoedanigheid: resolveHoedanigheid,
+    planCheckIn: planCheckIn
   };
 })();

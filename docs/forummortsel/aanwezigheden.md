@@ -1,7 +1,7 @@
 # Aanwezigheden — Memento Configuratie & Triggers
 
 > **Domain Context:** Zie [`docs/forummortsel/glossary.md`](glossary.md).
-> **Library:** [`functions/forummortsel/aanwezigheden.js`](../../functions/forummortsel/aanwezigheden.js) (`Requires: none` — `moment.min.js` is niet nodig).
+> **Library:** [`functions/forummortsel/aanwezigheden.js`](../../functions/forummortsel/aanwezigheden.js) (`Requires: utils.js, sepa-qr.js, forummortsel/leden.js, forummortsel/uitleningen.js`; voor de `Check-in` wizard ook `forummortsel/lidmaatschappen.js` — `moment.min.js` is niet nodig).
 > **Fase 2 (Instellingen):** Zie [`docs/forummortsel/instellingen-library.md`](instellingen-library.md) om `tarieven` en `rekening` later centraal uit `Instellingen` te lezen.
 
 ---
@@ -78,14 +78,15 @@ updateAanwezigheidFields();
 
 | Library | Veldnaam | Gebruik |
 | --- | --- | --- |
-| `Aanwezigheden` | `Datum` | Clubavonddatum (referentiedatum voor historische juistheid) |
-| `Aanwezigheden` | `Lid` | Link to Entry → `Leden` |
-| `Aanwezigheden` | `Hoedanigheid` | Keuzelijst: `Nieuw jaarlid`, `Nieuw jaarlid - familie`, `Eénmalig`, `Eerste deelname`, `Jaarlid` |
-| `Aanwezigheden` | `Uitleningen` | Gelezen en genormaliseerd (`0` voor niet-leden) |
-| `Aanwezigheden` | `Bijdrage` | Berekend (read-only) |
-| `Aanwezigheden` | `Totaal` | Berekend: `Bijdrage + Uitleningen` (read-only) |
-| `Aanwezigheden` | `Betaling` | Berekend: EPC069-12 SEPA QR-payload (read-only) |
-| `Aanwezigheden` | `Uitgeleende spellen` | Berekend overzicht of `""` wanneer geen actieve/teruggebrachte uitleningen (read-only) |
+| `Aanwezigheden` | `Datum` | Clubavonddatum (`Status \| Date`, referentiedatum voor historische juistheid) |
+| `Aanwezigheden` | `Beschrijving` | Optionele vrije notitie (`Text`) |
+| `Aanwezigheden` | `Lid` | Link to Entry → `Leden` (`Name`) |
+| `Aanwezigheden` | `Hoedanigheid` | Radio Buttons (`Description`): `Nieuw jaarlid`, `Nieuw jaarlid - familie`, `Eénmalig`, `Eerste deelname`, `Jaarlid` |
+| `Aanwezigheden` | `Uitleningen` | Gelezen en genormaliseerd (`0` voor niet-leden, `Description \| Currency`) |
+| `Aanwezigheden` | `Bijdrage` | Berekend (`Description \| Currency`, read-only) |
+| `Aanwezigheden` | `Totaal` | Berekend: `Bijdrage + Uitleningen` (`Status \| Currency`, read-only) |
+| `Aanwezigheden` | `Betaling` | Berekend: EPC069-12 SEPA QR-payload (`Barcode`, read-only) |
+| `Aanwezigheden` | `Uitgeleende spellen` | Berekend overzicht of `""` wanneer geen actieve/teruggebrachte uitleningen (`Text`, read-only) |
 | `Leden` | `Voornaam`, `Naam` | Naam voor SEPA-mededeling en fallback-matching |
 | `Uitleningen` | `Jaarlid`, `Spel`, `Uit`, `In` | Link to Entry (`Leden`, `Collectie`) en uitleen-/terugbrengdatum |
 | `Collectie` | `Title` | Speltitel in het overzicht |

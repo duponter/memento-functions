@@ -149,6 +149,72 @@ describe("functions/forummortsel/uitleningen.js", () => {
     });
   });
 
+  describe("filterOpenForLid", () => {
+    const jan = makeLid("Jan", "Peeters", "lid-1");
+    const janOtherId = makeLid("Jan", "Peeters", "lid-99");
+    const an = makeLid("An", "De Vries", "lid-2");
+
+    const openLoan = makeLoan({ lid: jan, title: "Catan", uit: new Date(2026, 1, 14) });
+    const openLoanSameDay = makeLoan({ lid: jan, title: "Azul", uit: new Date(2026, 3, 17) });
+    const returnedOnClubavond = makeLoan({
+      lid: jan,
+      title: "Wingspan",
+      uit: new Date(2026, 0, 10),
+      returned: new Date(2026, 3, 17),
+    });
+    const returnedLater = makeLoan({
+      lid: jan,
+      title: "Ticket to Ride",
+      uit: new Date(2026, 1, 14),
+      returned: new Date(2026, 4, 15),
+    });
+    const startedAfterClubavond = makeLoan({
+      lid: jan,
+      title: "Dune",
+      uit: new Date(2026, 4, 15),
+    });
+    const otherMemberLoan = makeLoan({ lid: an, title: "Carcassonne", uit: new Date(2026, 2, 13) });
+    const sameNameOtherIdLoan = makeLoan({ lid: janOtherId, title: "Mars", uit: new Date(2026, 2, 13) });
+
+    test("returns only unreturned loans borrowed on or before currentDate for the matching Lid", () => {
+      expect(
+        Uitleningen.filterOpenForLid(
+          [
+            openLoan,
+            openLoanSameDay,
+            returnedOnClubavond,
+            returnedLater,
+            startedAfterClubavond,
+            otherMemberLoan,
+            sameNameOtherIdLoan,
+          ],
+          jan,
+          CLUBAVOND
+        )
+      ).toEqual([openLoan, openLoanSameDay]);
+    });
+
+    test("supports Rhino Java array-like Entry[] wrappers", () => {
+      const rhinoOpen = makeRhinoLoan({ lid: jan, title: "Catan", uit: new Date(2026, 1, 14) });
+      const rhinoReturned = makeRhinoLoan({
+        lid: jan,
+        title: "Wingspan",
+        uit: new Date(2026, 0, 10),
+        returned: new Date(2026, 3, 17),
+      });
+      expect(Uitleningen.filterOpenForLid(toJavaArray([rhinoOpen, rhinoReturned]), jan, CLUBAVOND)).toEqual([
+        rhinoOpen,
+      ]);
+    });
+
+    test.each([
+      ["entries list is null", null, jan],
+      ["lid is null", [openLoan], null],
+    ])("returns empty list when %s", (_name, entries, lid) => {
+      expect(Uitleningen.filterOpenForLid(entries, lid, CLUBAVOND)).toEqual([]);
+    });
+  });
+
   describe("calculateBedrag", () => {
     const returned3Months = makeLoan({ uit: new Date(2026, 0, 10), returned: new Date(2026, 3, 17) });
     const returned1Month = makeLoan({ uit: new Date(2026, 2, 13), returned: new Date(2026, 3, 17) });
