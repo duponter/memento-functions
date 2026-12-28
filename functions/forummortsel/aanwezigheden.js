@@ -30,39 +30,6 @@ var Aanwezigheden = (function () {
     return "EUR " + Utils.roundCurrency(Utils.toAmount(amount)).toFixed(2).replace(".", ",");
   }
 
-  function isTrueFlag(value) {
-    if (value === true) {
-      return true;
-    }
-    return Boolean(
-      value &&
-        typeof value === "object" &&
-        typeof value.booleanValue === "function" &&
-        value.booleanValue() === true
-    );
-  }
-
-  function isSameEntryRef(a, b) {
-    if (!a || !b) {
-      return false;
-    }
-    if (a === b) {
-      return true;
-    }
-    var hasIdA = a.id !== null && a.id !== undefined && String(a.id) !== "";
-    var hasIdB = b.id !== null && b.id !== undefined && String(b.id) !== "";
-    return hasIdA && hasIdB && String(a.id) === String(b.id);
-  }
-
-  function listContainsEntry(list, target) {
-    for (var i = 0; i < list.length; i++) {
-      if (isSameEntryRef(list[i], target)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   function wrapReturnedEntry(uitlening, returnDate) {
     return {
       id: uitlening.id,
@@ -403,7 +370,7 @@ var Aanwezigheden = (function () {
       : null;
 
     var openUitleningen = Uitleningen.filterOpenForLid(opts.uitleningenEntries, lid, datum);
-    var uitleningenToReturn = isTrueFlag(opts.alleUitleningenTerug) ? openUitleningen : [];
+    var uitleningenToReturn = Utils.toBoolean(opts.alleUitleningenTerug) ? openUitleningen : [];
 
     var relevantUitleningen = Uitleningen.filterForLid(opts.uitleningenEntries, lid, datum);
     var effectiveUitleningen = [];
@@ -412,7 +379,7 @@ var Aanwezigheden = (function () {
 
     for (var i = 0; i < relevantUitleningen.length; i++) {
       var loan = relevantUitleningen[i];
-      var effectiveLoan = listContainsEntry(uitleningenToReturn, loan)
+      var effectiveLoan = Utils.containsEntry(uitleningenToReturn, loan)
         ? wrapReturnedEntry(loan, datum)
         : loan;
       effectiveUitleningen.push(effectiveLoan);
