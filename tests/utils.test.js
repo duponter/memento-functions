@@ -1,12 +1,40 @@
 import { describe, expect, test } from "bun:test";
 import { loadFunctions, mockEntry } from "./helpers/sandbox.js";
 
+function javaString(str) {
+  return {
+    charAt(i) {
+      return str.charAt(i);
+    },
+    toString() {
+      return str;
+    },
+  };
+}
+
+function javaDate(date) {
+  return {
+    getTime() {
+      return date.getTime();
+    },
+  };
+}
+
 describe("functions/utils.js", () => {
   const { Utils } = loadFunctions("utils.js");
 
   describe("safeField", () => {
     test("returns field value when present", () => {
       expect(Utils.safeField(mockEntry({ Naam: "Peeters" }), "Naam")).toBe("Peeters");
+    });
+
+    test("rethrows errors thrown by entry.field()", () => {
+      const entryObj = {
+        field(name) {
+          throw new Error(`Field '${name}' was not found`);
+        },
+      };
+      expect(() => Utils.safeField(entryObj, "Onbekend")).toThrow("Field 'Onbekend' was not found");
     });
 
     test.each([
@@ -19,16 +47,58 @@ describe("functions/utils.js", () => {
     });
   });
 
+  describe("isArrayLike", () => {
+    test.each([
+      ["empty JS array", []],
+      ["non-empty JS array", [1, 2]],
+      ["Rhino Java Entry[] wrapper", { 0: mockEntry({ Naam: "Peeters" }), length: 1 }],
+      ["empty Rhino array-like wrapper", { length: 0 }],
+    ])("returns true for %s", (_name, input) => {
+      expect(Utils.isArrayLike(input)).toBe(true);
+    });
+
+    test.each([
+      ["null", null],
+      ["undefined", undefined],
+      ["number", 42],
+      ["boolean", true],
+      ["primitive string", "abc"],
+      ["function", () => {}],
+      ["boxed String", new String("abc")],
+      ["Java string wrapper with numeric length", { length: 3, charAt: (i) => "abc".charAt(i), toString: () => "abc" }],
+      ["plain object without length", {}],
+      ["negative length", { length: -1 }],
+      ["fractional length", { length: 1.5 }],
+      ["NaN length", { length: Number.NaN }],
+      ["Infinity length", { length: Number.POSITIVE_INFINITY }],
+      ["non-numeric length", { length: "1" }],
+    ])("returns false for %s", (_name, input) => {
+      expect(Utils.isArrayLike(input)).toBe(false);
+    });
+  });
+
   describe("firstLink", () => {
     test("returns first linked Entry object", () => {
       const target = mockEntry({ Naam: "Peeters" });
       expect(Utils.firstLink(mockEntry({ Lid: [target] }), "Lid")).toBe(target);
     });
 
+    test("supports Rhino Java array-like link fields", () => {
+      const target = mockEntry({ Naam: "Peeters" });
+      expect(Utils.firstLink(mockEntry({ Lid: { 0: target, length: 1 } }), "Lid")).toBe(target);
+      expect(Utils.firstLink(mockEntry({ Lid: { length: 0 } }), "Lid")).toBeNull();
+    });
+
+    test("supports a direct single Entry object", () => {
+      const target = mockEntry({ Naam: "Peeters" });
+      expect(Utils.firstLink(mockEntry({ Lid: target }), "Lid")).toBe(target);
+    });
+
     test.each([
       ["link array is empty", mockEntry({ Lid: [] })],
       ["link field is null", mockEntry({ Lid: null })],
       ["linked item is not an object", mockEntry({ Lid: ["not-an-entry"] })],
+      ["link field is plain object without field()", mockEntry({ Lid: {} })],
       ["entry is null", null],
     ])("returns null when %s", (_name, entryObj) => {
       expect(Utils.firstLink(entryObj, "Lid")).toBeNull();
@@ -39,6 +109,8 @@ describe("functions/utils.js", () => {
     test.each([
       ["trims surrounding whitespace", "  Jan  ", "Jan"],
       ["collapses LF and CRLF into spaces", "Line 1\nLine 2\r\nLine 3", "Line 1 Line 2 Line 3"],
+      ["unwraps Rhino Java string wrapper", javaString("  Jan\r\nPeeters  "), "Jan Peeters"],
+      ["unwraps boxed String object", new String("  Line 1\nLine 2  "), "Line 1 Line 2"],
     ])("%s", (_name, input, expected) => {
       expect(Utils.cleanLine(input)).toBe(expected);
     });
@@ -57,6 +129,8 @@ describe("functions/utils.js", () => {
       ["undefined", undefined],
       ["empty string", ""],
       ["whitespace string", "   "],
+      ["whitespace Java string wrapper", javaString("   ")],
+      ["empty boxed String", new String("")],
     ])("%s is considered unset", (_name, input) => {
       expect(Utils.isUnset(input)).toBe(true);
     });
@@ -65,6 +139,7 @@ describe("functions/utils.js", () => {
       ["zero", 0],
       ["false", false],
       ["non-empty string", "x"],
+      ["non-empty Java string wrapper", javaString("x")],
     ])("%s is considered set", (_name, input) => {
       expect(Utils.isUnset(input)).toBe(false);
     });
@@ -85,6 +160,8 @@ describe("functions/utils.js", () => {
       ["positive integer", 3, 3],
       ["dot-decimal string with whitespace", " 2.5 ", 2.5],
       ["European comma-decimal string", "12,50", 12.5],
+      ["Java string wrapper with European decimal", javaString(" 12,50 "), 12.5],
+      ["boxed String with decimal", new String("2.5"), 2.5],
     ])("parses %s", (_name, input, expected) => {
       expect(Utils.toAmount(input)).toBe(expected);
     });
@@ -95,6 +172,7 @@ describe("functions/utils.js", () => {
       ["undefined", undefined],
       ["empty string", ""],
       ["whitespace string", "   "],
+      ["whitespace Java string wrapper", javaString("   ")],
       ["negative number", -4],
       ["NaN", Number.NaN],
       ["Infinity", Number.POSITIVE_INFINITY],
@@ -108,15 +186,29 @@ describe("functions/utils.js", () => {
   });
 
   describe("toDate", () => {
-    test("parses Date instance, timestamp, and local YYYY-MM-DD string", () => {
+    test("parses Date instance, timestamp, local YYYY-MM-DD string, and Java Date/String wrappers", () => {
       const d = new Date(2026, 3, 17, 20, 0);
       expect(Utils.toDate(d)).toBe(d);
       expect(Utils.toDate(d.getTime()).getTime()).toBe(d.getTime());
+
+      const fromJavaDate = Utils.toDate(javaDate(d));
+      expect(Object.prototype.toString.call(fromJavaDate)).toBe("[object Date]");
+      expect(fromJavaDate.getTime()).toBe(d.getTime());
 
       const isoLocal = Utils.toDate("2026-04-17");
       expect(isoLocal.getFullYear()).toBe(2026);
       expect(isoLocal.getMonth()).toBe(3);
       expect(isoLocal.getDate()).toBe(17);
+
+      const fromJavaStr = Utils.toDate(javaString("2026-04-17"));
+      expect(fromJavaStr.getFullYear()).toBe(2026);
+      expect(fromJavaStr.getMonth()).toBe(3);
+      expect(fromJavaStr.getDate()).toBe(17);
+
+      const fromBoxedStr = Utils.toDate(new String("2026-04-17"));
+      expect(fromBoxedStr.getFullYear()).toBe(2026);
+      expect(fromBoxedStr.getMonth()).toBe(3);
+      expect(fromBoxedStr.getDate()).toBe(17);
     });
 
     test.each([
@@ -124,6 +216,8 @@ describe("functions/utils.js", () => {
       ["empty string", ""],
       ["whitespace", "   "],
       ["invalid Date instance", new Date(Number.NaN)],
+      ["invalid Java Date wrapper", javaDate(new Date(Number.NaN))],
+      ["Java Date wrapper with non-numeric getTime()", { getTime: () => "invalid" }],
       ["NaN timestamp", Number.NaN],
       ["invalid ISO calendar date", "2026-02-30"],
       ["unparseable string", "not-a-date"],

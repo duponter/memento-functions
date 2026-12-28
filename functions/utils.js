@@ -4,6 +4,42 @@
  * Requires: none
  */
 var Utils = (function () {
+  function asString(value) {
+    if (typeof value === "string") {
+      return value;
+    }
+    if (
+      value != null &&
+      typeof value === "object" &&
+      (Object.prototype.toString.call(value) === "[object String]" || typeof value.charAt === "function")
+    ) {
+      return String(value);
+    }
+    return null;
+  }
+
+  /**
+   * Returns true for JS arrays and non-string array-like objects (such as Rhino Java Entry[]).
+   *
+   * Execute script in real time: No
+   * @example Utils.isArrayLike(entry().field("Uitleningen"));
+   * @param {*} value
+   * @returns {boolean}
+   */
+  function isArrayLike(value) {
+    if (value == null || typeof value !== "object") {
+      return false;
+    }
+    if (Array.isArray(value)) {
+      return true;
+    }
+    if (Object.prototype.toString.call(value) === "[object String]" || typeof value.charAt === "function") {
+      return false;
+    }
+    var len = value.length;
+    return typeof len === "number" && isFinite(len) && len >= 0 && Math.floor(len) === len;
+  }
+
   /**
    * Safely reads a field from a Memento Entry object, returning null when missing.
    *
@@ -32,9 +68,13 @@ var Utils = (function () {
    */
   function firstLink(entryObj, name) {
     var linked = safeField(entryObj, name);
-    return Array.isArray(linked) && linked.length > 0 && linked[0] && typeof linked[0] === "object"
-      ? linked[0]
-      : null;
+    if (isArrayLike(linked)) {
+      return linked.length > 0 && linked[0] && typeof linked[0] === "object" ? linked[0] : null;
+    }
+    if (linked && typeof linked === "object" && typeof linked.field === "function") {
+      return linked;
+    }
+    return null;
   }
 
   /**
@@ -46,7 +86,8 @@ var Utils = (function () {
    * @returns {string}
    */
   function cleanLine(value) {
-    return typeof value === "string" ? value.replace(/[\r\n]+/g, " ").trim() : "";
+    var str = asString(value);
+    return str !== null ? str.replace(/[\r\n]+/g, " ").trim() : "";
   }
 
   /**
@@ -58,7 +99,11 @@ var Utils = (function () {
    * @returns {boolean}
    */
   function isUnset(value) {
-    return value == null || (typeof value === "string" && value.trim() === "");
+    if (value == null) {
+      return true;
+    }
+    var str = asString(value);
+    return str !== null && str.trim() === "";
   }
 
   /**
@@ -88,14 +133,17 @@ var Utils = (function () {
     var num;
     if (typeof value === "number") {
       num = value;
-    } else if (typeof value === "string") {
-      var trimmed = value.trim();
-      if (!trimmed) {
+    } else {
+      var str = asString(value);
+      if (str !== null) {
+        var trimmed = str.trim();
+        if (!trimmed) {
+          return 0;
+        }
+        num = Number(/^\d+,\d+$/.test(trimmed) ? trimmed.replace(",", ".") : trimmed);
+      } else {
         return 0;
       }
-      num = Number(/^\d+,\d+$/.test(trimmed) ? trimmed.replace(",", ".") : trimmed);
-    } else {
-      return 0;
     }
     return isFinite(num) && num >= 0 ? num : 0;
   }
@@ -115,12 +163,21 @@ var Utils = (function () {
     if (Object.prototype.toString.call(value) === "[object Date]") {
       return isNaN(value.getTime()) ? null : value;
     }
+    if (typeof value === "object" && typeof value.getTime === "function") {
+      var ms = value.getTime();
+      if (typeof ms !== "number" || !isFinite(ms)) {
+        return null;
+      }
+      var fromJavaDate = new Date(ms);
+      return isNaN(fromJavaDate.getTime()) ? null : fromJavaDate;
+    }
     if (typeof value === "number") {
       var fromNum = new Date(value);
       return isNaN(fromNum.getTime()) ? null : fromNum;
     }
-    if (typeof value === "string") {
-      var trimmed = value.trim();
+    var str = asString(value);
+    if (str !== null) {
+      var trimmed = str.trim();
       if (!trimmed) {
         return null;
       }
@@ -152,6 +209,7 @@ var Utils = (function () {
   }
 
   return {
+    isArrayLike: isArrayLike,
     safeField: safeField,
     firstLink: firstLink,
     cleanLine: cleanLine,

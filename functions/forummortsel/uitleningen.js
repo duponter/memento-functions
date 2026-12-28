@@ -53,7 +53,7 @@ var Uitleningen = (function () {
    * @returns {Array<object>}
    */
   function filterForLid(uitleningenEntries, lid, currentDate) {
-    if (!Array.isArray(uitleningenEntries) || !lid) {
+    if (!Utils.isArrayLike(uitleningenEntries) || !lid) {
       return [];
     }
     var targetKey = Utils.dayKey(currentDate);
@@ -94,7 +94,7 @@ var Uitleningen = (function () {
    */
   function calculateBedrag(uitleningenEntries, tariefPerMaand, referenceDate) {
     var rate = Utils.toAmount(tariefPerMaand);
-    if (!Array.isArray(uitleningenEntries) || rate <= 0) {
+    if (!Utils.isArrayLike(uitleningenEntries) || rate <= 0) {
       return 0;
     }
     var refDate = Utils.toDate(referenceDate);
@@ -119,7 +119,7 @@ var Uitleningen = (function () {
    * @returns {string}
    */
   function formatUitgeleendeSpellen(uitleningenEntries, tariefPerMaand, referenceDate) {
-    if (!Array.isArray(uitleningenEntries) || uitleningenEntries.length === 0) {
+    if (!Utils.isArrayLike(uitleningenEntries) || uitleningenEntries.length === 0) {
       return "";
     }
     var refDate = Utils.toDate(referenceDate);

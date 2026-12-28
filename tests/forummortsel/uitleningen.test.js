@@ -9,10 +9,27 @@ function makeLid(voornaam, naam, id = undefined) {
   return mockEntry({ Voornaam: voornaam, Naam: naam }, id);
 }
 
+function toJavaArray(items) {
+  const arrLike = { length: items.length };
+  for (let i = 0; i < items.length; i++) {
+    arrLike[i] = items[i];
+  }
+  return arrLike;
+}
+
 function makeLoan({ lid, title, uit, returned = null }) {
   return mockEntry({
     Jaarlid: lid ? [lid] : [],
     Spel: title !== undefined ? [mockEntry({ Title: title })] : [],
+    Uit: uit,
+    In: returned,
+  });
+}
+
+function makeRhinoLoan({ lid, title, uit, returned = null }) {
+  return mockEntry({
+    Jaarlid: toJavaArray(lid ? [lid] : []),
+    Spel: toJavaArray(title !== undefined ? [mockEntry({ Title: title })] : []),
     Uit: uit,
     In: returned,
   });
@@ -109,6 +126,21 @@ describe("functions/forummortsel/uitleningen.js", () => {
       expect(Uitleningen.filterForLid([openLoan, returnedOnClubavond], jan, null)).toEqual([openLoan]);
     });
 
+    test("supports Rhino Java array-like Entry[] wrappers for entries and Jaarlid links", () => {
+      const rhinoOpen = makeRhinoLoan({ lid: jan, title: "Catan", uit: new Date(2026, 1, 14) });
+      const rhinoReturned = makeRhinoLoan({
+        lid: jan,
+        title: "Wingspan",
+        uit: new Date(2026, 0, 10),
+        returned: new Date(2026, 3, 17, 19, 30),
+      });
+      const rhinoOther = makeRhinoLoan({ lid: an, title: "Carcassonne", uit: new Date(2026, 2, 13) });
+      const entries = toJavaArray([rhinoOpen, rhinoReturned, rhinoOther]);
+
+      expect(Uitleningen.filterForLid(entries, jan, CLUBAVOND)).toEqual([rhinoOpen, rhinoReturned]);
+      expect(Uitleningen.filterForLid(toJavaArray([]), jan, CLUBAVOND)).toEqual([]);
+    });
+
     test.each([
       ["entries list is null", null, jan],
       ["lid is null", [openLoan], null],
@@ -133,6 +165,11 @@ describe("functions/forummortsel/uitleningen.js", () => {
       ["ignores negative period and missing Uit", [returned1Month, negativeLoan, missingUit], 1, CLUBAVOND, 1],
     ])("%s", (_name, entries, rate, refDate, expected) => {
       expect(Uitleningen.calculateBedrag(entries, rate, refDate)).toBe(expected);
+    });
+
+    test("supports Rhino Java array-like Entry[] wrappers", () => {
+      expect(Uitleningen.calculateBedrag(toJavaArray([returned3Months, returned1Month, openLoan]), 1, CLUBAVOND)).toBe(4);
+      expect(Uitleningen.calculateBedrag(toJavaArray([]), 1, CLUBAVOND)).toBe(0);
     });
 
     test.each([
@@ -178,6 +215,23 @@ describe("functions/forummortsel/uitleningen.js", () => {
           "1) Catan, al uitgeleend voor 2 maand(en)",
         ].join("\n")
       );
+    });
+
+    test("supports Rhino Java array-like Entry[] wrappers for entries and Spel links", () => {
+      const loans = toJavaArray([
+        makeRhinoLoan({ title: "Wingspan", uit: new Date(2026, 0, 10), returned: new Date(2026, 3, 17) }),
+        makeRhinoLoan({ title: "Catan", uit: new Date(2026, 1, 14) }),
+      ]);
+
+      expect(Uitleningen.formatUitgeleendeSpellen(loans, 1.5, CLUBAVOND)).toBe(
+        [
+          "Volgens Uitleningen te betalen: EUR 4,50",
+          "Overzicht uitleningen:",
+          "1) Wingspan, teruggebracht na 3 maand(en)",
+          "2) Catan, al uitgeleend voor 2 maand(en)",
+        ].join("\n")
+      );
+      expect(Uitleningen.formatUitgeleendeSpellen(toJavaArray([]), 1, CLUBAVOND)).toBe("");
     });
 
     test.each([
