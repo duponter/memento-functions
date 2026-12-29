@@ -1,7 +1,7 @@
 # Lidmaatschappen — Memento Configuratie & Velden
 
 > **Domain Context:** Zie [`docs/forummortsel/glossary.md`](glossary.md).
-> **Library:** [`functions/forummortsel/lidmaatschappen.js`](../../functions/forummortsel/lidmaatschappen.js) (`Requires: utils.js`, plus `forummortsel/leden.js` voor wizard-helpers — **`moment.min.js` is niet meer nodig**).
+> **Library:** [`functions/forummortsel/lidmaatschappen.js`](../../functions/forummortsel/lidmaatschappen.js) (`Requires: moment.min.js, utils.js`, plus `forummortsel/leden.js` voor wizard-helpers).
 > **Fase 2 (Instellingen):** Zie [`docs/forummortsel/instellingen-library.md`](instellingen-library.md) om `tarieven` later centraal uit `Instellingen` te lezen.
 
 ---
@@ -13,7 +13,7 @@ In de library **`Lidmaatschappen`** (bij de instellingen van de **JavaScript Fie
 1. **JavaScript Libraries → Repositories:**
    - Voeg `https://github.com/duponter/memento-functions/functions` toe en selecteer **`utils.js`**.
    - Voeg `https://github.com/duponter/memento-functions/functions/forummortsel` toe en selecteer **`lidmaatschappen.js`**.
-   - `moment.min.js` hoeft **niet** meer aangevinkt te worden (alle datum- en formaatberekeningen draaien in puur ES5).
+   - Vink **`moment.min.js`** aan (gebruikt door `Lidmaatschappen.formatEinde`).
 
 ---
 
@@ -30,8 +30,8 @@ In de library **`Lidmaatschappen`** (bij de instellingen van de **JavaScript Fie
 ### Gedrag & randgevallen
 
 - **`Type`:** `Familie` bij meer dan 1 gekoppeld lid in `Lid/Leden`, `Individueel` bij exact 1 gekoppeld lid, en `""` wanneer nog geen lid gekoppeld is (Rhino-veilig voor Java `Entry[]`). Zet **Execute script in real time** op **`Yes`** zodat `Type` meteen bijwerkt na `Entry.link()` vanuit de wizard én wanneer later gezinsleden worden toegevoegd.
-- **`Einde Calculation`:** Berekent de **laatste vrijdag van maand `Start + 11 maanden`** (`23:59:59.999`), exact overeenkomend met de oorspronkelijke Moment.js-berekening zonder `moment.min.js`-afhankelijkheid.
-- **`Einde`:** Formatteert `Einde Calculation` als `dddd, DD MMMM YYYY` (bv. `Friday, 26 November 2027`).
+- **`Einde Calculation`:** Berekent de **laatste vrijdag van maand `Start + 11 maanden`** (`23:59:59.999`), exact overeenkomend met de oorspronkelijke Moment.js-berekening.
+- **`Einde`:** Formatteert `Einde Calculation` via `moment.min.js` als `dddd, DD MMMM YYYY` (bv. `Friday, 26 November 2027`).
 - **`Status`:** Vergelijkt op kalenderdagniveau (`geldig` t.e.m. de laatste vrijdag zelf, `vervallen` vanaf de dag erna). Zet **Execute script in real time** op **`Yes`** zodat verlopen lidmaatschappen automatisch bijwerken.
 - **`Status Kleur`:** `green` bij `geldig`, `red` bij `vervallen`. Zet **Execute script in real time** op **`Yes`** zodat de kleur meebeweegt wanneer het real-time veld `Status` naar `vervallen` omslaat.
 - **`Lidmaatschappen.calculateBedrag(field("Type"), { individueel: 12, familie: 18 })`:** Pure helper voor het berekenen van het tarief (`Lidgeld`), gebruikt door de `Check-in` wizard bij het aanmaken van nieuwe of verlengde lidmaatschappen.

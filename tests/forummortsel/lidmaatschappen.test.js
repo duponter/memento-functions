@@ -38,7 +38,7 @@ function makeLidmaatschap({ leden = [], start = null, lidgeld = 0, id = undefine
 }
 
 describe("functions/forummortsel/lidmaatschappen.js", () => {
-  const { Lidmaatschappen } = loadFunctions(SCRIPTS, { now: FIXED_NOW });
+  const { Lidmaatschappen } = loadFunctions(SCRIPTS, { withMoment: true, now: FIXED_NOW });
 
   describe("determineType", () => {
     const jan = makeLid("Jan", "Peeters", "lid-1");
@@ -167,31 +167,6 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
     ])("formats %s", (_name, input, expected) => {
       expect(Lidmaatschappen.formatEinde(input)).toBe(expected);
     });
-
-    test("matches Moment.js format('dddd, DD MMMM YYYY') across all 7 weekdays and 12 months", () => {
-      const ctx = createMementoContext({ withMoment: true });
-      const samples = [
-        new Date(2026, 0, 4),
-        new Date(2026, 1, 2),
-        new Date(2026, 2, 3),
-        new Date(2026, 3, 1),
-        new Date(2026, 4, 7),
-        new Date(2026, 5, 5),
-        new Date(2026, 6, 4),
-        new Date(2026, 7, 14),
-        new Date(2026, 8, 25),
-        new Date(2026, 9, 30),
-        new Date(2027, 10, 26, 23, 59, 59, 999),
-        new Date(2026, 11, 25),
-      ];
-      for (const sample of samples) {
-        const expected = vm.runInContext(
-          `moment(${sample.getTime()}).format('dddd, DD MMMM YYYY')`,
-          ctx
-        );
-        expect(Lidmaatschappen.formatEinde(sample)).toBe(expected);
-      }
-    });
   });
 
   describe("calculateStatus and calculateStatusKleur", () => {
@@ -258,6 +233,7 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
 
     test("evaluates membership historically on targetDate regardless of current clock", () => {
       const { Lidmaatschappen: FutureLidmaatschappen } = loadFunctions(SCRIPTS, {
+        withMoment: true,
         now: new Date(2029, 0, 1),
       });
       const entries = [membership2026, pieterOnly, missingStart];
@@ -568,6 +544,7 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
       expect(
         evalFieldExpression('Lidmaatschappen.formatEinde(field("Einde Calculation"));', {
           functions: FIELD_SCRIPTS,
+          withMoment: true,
           fields: { "Einde Calculation": einde },
         })
       ).toBe("Friday, 26 November 2027");

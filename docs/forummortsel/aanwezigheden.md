@@ -1,7 +1,7 @@
 # Aanwezigheden — Memento Configuratie & Triggers
 
 > **Domain Context:** Zie [`docs/forummortsel/glossary.md`](glossary.md).
-> **Library:** [`functions/forummortsel/aanwezigheden.js`](../../functions/forummortsel/aanwezigheden.js) (`Requires: utils.js, sepa-qr.js, forummortsel/leden.js, forummortsel/uitleningen.js`; voor de `Check-in` wizard ook `forummortsel/lidmaatschappen.js` — `moment.min.js` is niet nodig).
+> **Library:** [`functions/forummortsel/aanwezigheden.js`](../../functions/forummortsel/aanwezigheden.js) (`Requires: utils.js, sepa-qr.js, forummortsel/leden.js, forummortsel/uitleningen.js`; voor de `Check-in` wizard ook `forummortsel/lidmaatschappen.js` en `moment.min.js`).
 > **Fase 2 (Instellingen):** Zie [`docs/forummortsel/instellingen-library.md`](instellingen-library.md) om `tarieven` en `rekening` later centraal uit `Instellingen` te lezen.
 
 ---

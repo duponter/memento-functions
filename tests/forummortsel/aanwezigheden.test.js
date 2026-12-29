@@ -93,7 +93,7 @@ function expectedQr({ amount, message = "", houder = "Forum Mortsel vzw", iban =
 }
 
 describe("functions/forummortsel/aanwezigheden.js", () => {
-  const { Aanwezigheden } = loadFunctions(SCRIPTS, { now: FIXED_NOW });
+  const { Aanwezigheden } = loadFunctions(SCRIPTS, { withMoment: true, now: FIXED_NOW });
 
   describe("bijdrageForHoedanigheid", () => {
     test.each([
@@ -258,6 +258,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
 
     test("computes all 5 fields with historical Datum accuracy (independent of later clock)", () => {
       const { Aanwezigheden: LaterAanwezigheden } = loadFunctions(SCRIPTS, {
+        withMoment: true,
         now: new Date(2027, 0, 15),
       });
       const entry = mockEntry({
@@ -696,6 +697,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
 
     test("evaluates active Jaarlid historically on past clubavond date even when clock is after expiration", () => {
       const { Aanwezigheden: FutureAanwezigheden } = loadFunctions(SCRIPTS, {
+        withMoment: true,
         now: new Date(2028, 0, 15),
       });
       const membership = makeLidmaatschap({
@@ -1315,7 +1317,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         const createdLidmaatschappen = [];
         const dialogs = [];
 
-        const ctx = createMementoContext({ functions: SCRIPTS, now: FIXED_NOW });
+        const ctx = createMementoContext({ functions: SCRIPTS, withMoment: true, now: FIXED_NOW });
         ctx.entry = () => lidEntry;
         ctx.arg = (name) => (Object.prototype.hasOwnProperty.call(args, name) ? args[name] : null);
         ctx.libByName = (libName) => {

@@ -9,7 +9,7 @@
 
 ## 1. Prerequisites (Afgerond)
 
-1. ~~**Bestaande functies integreren:**~~ Afgerond in `functions/utils.js`, `functions/sepa-qr.js` en `functions/forummortsel/*.js` (strict ES5, pure functions, geen `moment.min.js` nodig).
+1. ~~**Bestaande functies integreren:**~~ Afgerond in `functions/utils.js`, `functions/sepa-qr.js` en `functions/forummortsel/*.js` (strict ES5, pure functions).
 2. ~~**Bestaande bugs oplossen & Rhino `Entry[]`-compatibiliteit:**~~ Afgerond en afgedekt met regressietests (`./test.sh`).
 3. ~~**Exacte Memento-schema's vastgelegd:**~~ Geverifieerd voor `Leden`, `Lidmaatschappen` (`docs/forummortsel/lidmaatschappen.md`), `Uitleningen` (`docs/forummortsel/uitleningen.md`) en `Aanwezigheden` (`docs/forummortsel/aanwezigheden.md`).
 4. ~~**Android + iOS + Desktop UI smoke test:**~~ Afgerond (december 2026) — zie [Sectie 6](#6-platformverificatie-windows-desktop-android--ios).
@@ -54,7 +54,7 @@ Een snelle, foutbestendige **check-in wizard** voor clubavonden van Forum Mortse
 
 ## 4. Pure ES5 Functies in deze Repo
 
-Alle business logic staat in strict ES5 pure functions (zonder `moment.min.js`, zonder bare Memento globals, zonder hardcoded tarieven of IBAN):
+Alle business logic staat in strict ES5 pure functions (zonder bare Memento globals, zonder hardcoded tarieven of IBAN):
 
 - **`functions/forummortsel/leden.js` (`Leden`):**
   - `Leden.isSame(lidA, lidB)` — identiteitsvergelijking op `id` of genormaliseerde `Voornaam` + `Naam`.
@@ -94,7 +94,7 @@ Voeg deze 3 argumenten toe in exact deze volgorde (let op exacte spelling/hoofdl
    - Selecteer **`utils.js`** en **`sepa-qr.js`**.
 2. Repository **`https://github.com/duponter/memento-functions/functions/forummortsel`**:
    - Selecteer **`leden.js`**, **`lidmaatschappen.js`**, **`uitleningen.js`** en **`aanwezigheden.js`**.
-3. **`moment.min.js`:** **niet** nodig (mag uitgevinkt blijven).
+3. **`moment.min.js`:** **aanvinken** (gebruikt door `Lidmaatschappen.formatEinde`).
 
 ### Stap D — Stel Permissies in (tab **Permissions**)
 
@@ -211,8 +211,8 @@ if (!plan.ok) {
 
 ### Stap 2 — Windows PC (Memento Desktop & Cloud Sync)
 - [ ] **Werk GitHub-libraries bij** in Memento Desktop (refresh repositories `functions` en `functions/forummortsel`).
-- [ ] **Optioneel maar aanbevolen (`Lidmaatschappen` JS-velden externaliseren):** vervang de 5 inline expressies (`Type`, `Einde Calculation`, `Einde`, `Status`, `Status Kleur`) door de 1-lijn calls uit [`docs/forummortsel/lidmaatschappen.md`](lidmaatschappen.md) (met `Execute script in real time: Yes` op `Type`, `Status` en `Status Kleur`) en vink `moment.min.js` uit. Controleer bij 2 bestaande lidmaatschappen (1 actief, 1 vervallen) dat `Type`, `Einde`, `Status` en `Status Kleur` identiek blijven.
-- [ ] **Configureer Action `Check-in` op `Leden`** volgens [Sectie 5](#5-memento-setup-guide-check-in-action-op-leden) (Arguments, 6 GitHub JS-libraries, Library Access voor `Aanwezigheden`, `Lidmaatschappen`, `Uitleningen`, `Collectie`, en echte `rekening`-gegevens).
+- [ ] **Optioneel maar aanbevolen (`Lidmaatschappen` JS-velden externaliseren):** vervang de 5 inline expressies (`Type`, `Einde Calculation`, `Einde`, `Status`, `Status Kleur`) door de 1-lijn calls uit [`docs/forummortsel/lidmaatschappen.md`](lidmaatschappen.md) (met `Execute script in real time: Yes` op `Type`, `Status` en `Status Kleur` en `moment.min.js` aangevinkt). Controleer bij 2 bestaande lidmaatschappen (1 actief, 1 vervallen) dat `Type`, `Einde`, `Status` en `Status Kleur` identiek blijven.
+- [ ] **Configureer Action `Check-in` op `Leden`** volgens [Sectie 5](#5-memento-setup-guide-check-in-action-op-leden) (Arguments, 6 GitHub JS-libraries + `moment.min.js`, Library Access voor `Aanwezigheden`, `Lidmaatschappen`, `Uitleningen`, `Collectie`, en echte `rekening`-gegevens).
 - [ ] **Snelle desktop-test op een test-`Lid`:**
   1. Start `Check-in` → klik **Annuleer** → controleer dat er géén `Aanwezigheid` is aangemaakt.
   2. Start `Check-in` (`Automatisch`) → bevestig overzichtsdialoog → bevestig dat `aanwezigheid.show()` de nieuwe entry + SEPA QR opent.

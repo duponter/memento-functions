@@ -1,7 +1,7 @@
 /**
  * Memento Database functions for Forum Mortsel — Lidmaatschappen.
  *
- * Requires: utils.js, forummortsel/leden.js
+ * Requires: moment.min.js, utils.js, forummortsel/leden.js
  * Docs: docs/forummortsel/lidmaatschappen.md
  */
 var Lidmaatschappen = (function () {
@@ -9,31 +9,6 @@ var Lidmaatschappen = (function () {
     "Individueel": "individueel",
     "Familie": "familie"
   };
-
-  var DAY_NAMES = [
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday"
-  ];
-
-  var MONTH_NAMES = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December"
-  ];
 
   function containsLid(ledenList, lid) {
     for (var i = 0; i < ledenList.length; i++) {
@@ -111,7 +86,7 @@ var Lidmaatschappen = (function () {
   }
 
   /**
-   * Formats a membership end date as "dddd, DD MMMM YYYY" (e.g. "Friday, 26 November 2027").
+   * Formats a membership end date as "dddd, DD MMMM YYYY" via Moment.js (e.g. "Friday, 26 November 2027").
    *
    * Execute script in real time: No
    * @example Lidmaatschappen.formatEinde(field("Einde Calculation"));
@@ -123,17 +98,7 @@ var Lidmaatschappen = (function () {
     if (!date) {
       return "";
     }
-    var day = date.getDate();
-    var dd = day < 10 ? "0" + day : String(day);
-    return (
-      DAY_NAMES[date.getDay()] +
-      ", " +
-      dd +
-      " " +
-      MONTH_NAMES[date.getMonth()] +
-      " " +
-      date.getFullYear()
-    );
+    return moment(date).format("dddd, DD MMMM YYYY");
   }
 
   /**
