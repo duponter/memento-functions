@@ -58,6 +58,35 @@ describe("functions/utils.js", () => {
     });
   });
 
+  describe("toEntryList and linkedEntries", () => {
+    const entryA = mockEntry({ Naam: "Peeters" }, "id-1");
+    const entryB = mockEntry({ Naam: "Janssens" }, "id-2");
+
+    test.each([
+      ["JS array filtering out null and primitive slots", [entryA, null, "x", entryB], [entryA, entryB]],
+      ["Rhino Java Entry[] wrapper", toJavaArray([entryA, null, entryB]), [entryA, entryB]],
+      ["single Entry object", entryA, [entryA]],
+      ["empty JS array", [], []],
+      ["empty Rhino Java Entry[]", toJavaArray([]), []],
+      ["plain object without field()", {}, []],
+      ["primitive string (not array-like)", "Peeters", []],
+      ["null", null, []],
+      ["undefined", undefined, []],
+    ])("toEntryList handles %s", (_name, input, expected) => {
+      expect(Utils.toEntryList(input)).toEqual(expected);
+    });
+
+    test.each([
+      ["JS array field", mockEntry({ "Lid/Leden": [entryA, entryB] }), [entryA, entryB]],
+      ["Rhino Java Entry[] field", mockEntry({ "Lid/Leden": toJavaArray([entryA, entryB]) }), [entryA, entryB]],
+      ["single Entry field", mockEntry({ "Lid/Leden": entryA }), [entryA]],
+      ["missing field", mockEntry({}), []],
+      ["null entry", null, []],
+    ])("linkedEntries handles %s", (_name, entryObj, expected) => {
+      expect(Utils.linkedEntries(entryObj, "Lid/Leden")).toEqual(expected);
+    });
+  });
+
   describe("firstLink", () => {
     test("returns first linked Entry object", () => {
       const target = mockEntry({ Naam: "Peeters" });

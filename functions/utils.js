@@ -58,6 +58,42 @@ var Utils = (function () {
   }
 
   /**
+   * Normalizes a raw Link-to-Entry field value (JS array, Rhino Java Entry[], or single Entry)
+   * into a plain JS array of valid Entry objects.
+   *
+   * Execute script in real time: No
+   * @example Utils.toEntryList(field("Lid/Leden"));
+   * @param {Array<object>|object|null} value
+   * @returns {Array<object>}
+   */
+  function toEntryList(value) {
+    var list = [];
+    if (isArrayLike(value)) {
+      for (var i = 0; i < value.length; i++) {
+        if (value[i] && typeof value[i] === "object") {
+          list.push(value[i]);
+        }
+      }
+    } else if (value && typeof value === "object" && typeof value.field === "function") {
+      list.push(value);
+    }
+    return list;
+  }
+
+  /**
+   * Returns all Entry objects from a Link-to-Entry field as a plain JS array.
+   *
+   * Execute script in real time: No
+   * @example Utils.linkedEntries(entry(), "Lid/Leden");
+   * @param {object|null} entryObj
+   * @param {string} name
+   * @returns {Array<object>}
+   */
+  function linkedEntries(entryObj, name) {
+    return toEntryList(safeField(entryObj, name));
+  }
+
+  /**
    * Returns the first Entry from a Link-to-Entry field, or null when empty.
    *
    * Execute script in real time: No
@@ -274,6 +310,8 @@ var Utils = (function () {
   return {
     isArrayLike: isArrayLike,
     safeField: safeField,
+    toEntryList: toEntryList,
+    linkedEntries: linkedEntries,
     firstLink: firstLink,
     cleanLine: cleanLine,
     isUnset: isUnset,

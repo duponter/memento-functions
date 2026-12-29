@@ -35,24 +35,6 @@ var Lidmaatschappen = (function () {
     "December"
   ];
 
-  function normalizeLedenList(linked) {
-    var list = [];
-    if (Utils.isArrayLike(linked)) {
-      for (var i = 0; i < linked.length; i++) {
-        if (linked[i] && typeof linked[i] === "object") {
-          list.push(linked[i]);
-        }
-      }
-    } else if (linked && typeof linked === "object" && typeof linked.field === "function") {
-      list.push(linked);
-    }
-    return list;
-  }
-
-  function extractLinkedLeden(entryObj) {
-    return normalizeLedenList(Utils.safeField(entryObj, "Lid/Leden"));
-  }
-
   function containsLid(ledenList, lid) {
     for (var i = 0; i < ledenList.length; i++) {
       if (Leden.isSame(lid, ledenList[i])) {
@@ -72,7 +54,7 @@ var Lidmaatschappen = (function () {
    * @returns {string}
    */
   function determineType(leden) {
-    var list = normalizeLedenList(leden);
+    var list = Utils.toEntryList(leden);
     if (list.length > 1) {
       return "Familie";
     }
@@ -208,7 +190,7 @@ var Lidmaatschappen = (function () {
 
     for (var i = 0; i < lidmaatschappenEntries.length; i++) {
       var entryObj = lidmaatschappenEntries[i];
-      if (!entryObj || !containsLid(extractLinkedLeden(entryObj), lid)) {
+      if (!entryObj || !containsLid(Utils.linkedEntries(entryObj, "Lid/Leden"), lid)) {
         continue;
       }
       var start = Utils.toDate(Utils.safeField(entryObj, "Start"));
@@ -278,7 +260,7 @@ var Lidmaatschappen = (function () {
     if (Utils.isArrayLike(lidmaatschappenEntries)) {
       for (var i = 0; i < lidmaatschappenEntries.length; i++) {
         var entryObj = lidmaatschappenEntries[i];
-        var linkedLeden = entryObj ? extractLinkedLeden(entryObj) : [];
+        var linkedLeden = Utils.linkedEntries(entryObj, "Lid/Leden");
         if (linkedLeden.length === 0 || !containsLid(linkedLeden, lid)) {
           continue;
         }
