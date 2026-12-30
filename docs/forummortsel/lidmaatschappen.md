@@ -1,38 +1,52 @@
 # Lidmaatschappen — Memento Configuratie & Velden
 
 > **Domain Context:** Zie [`docs/forummortsel/glossary.md`](glossary.md).
-> **Library:** [`functions/forummortsel/lidmaatschappen.js`](../../functions/forummortsel/lidmaatschappen.js) (`Requires: utils.js` — `moment.min.js` is niet nodig).
+> **Library:** [`functions/forummortsel/lidmaatschappen.js`](../../functions/forummortsel/lidmaatschappen.js) (`Requires: moment.min.js, utils.js`, plus `forummortsel/leden.js` voor wizard-helpers).
 > **Fase 2 (Instellingen):** Zie [`docs/forummortsel/instellingen-library.md`](instellingen-library.md) om `tarieven` later centraal uit `Instellingen` te lezen.
 
 ---
 
 ## 1. Vereiste Memento-instellingen
 
-In de library **`Lidmaatschappen`** (bij de instellingen van het **JavaScript Field**):
+In de library **`Lidmaatschappen`** (bij de instellingen van de **JavaScript Fields**):
 
 1. **JavaScript Libraries → Repositories:**
    - Voeg `https://github.com/duponter/memento-functions/functions` toe en selecteer **`utils.js`**.
    - Voeg `https://github.com/duponter/memento-functions/functions/forummortsel` toe en selecteer **`lidmaatschappen.js`**.
-   - `moment.min.js` hoeft **niet** aangevinkt te worden.
+   - Vink **`moment.min.js`** aan (gebruikt door `Lidmaatschappen.formatEinde`).
 
 ---
 
-## 2. JavaScript Field: Bedrag
+## 2. JavaScript Fields (geëxternaliseerd naar deze repo)
 
-Vervangt de oorspronkelijke Calculation-expressie (`=#{type}=='Individueel' ? 12.00 : 18.00` op *Create/Update/View*) door een **JavaScript Field**:
+| Veldnaam | Memento Veldtype | Execute script in real time | 1-lijn JavaScript Field expressie |
+| --- | --- | :---: | --- |
+| `Type` | JavaScript *(Description)* | `Yes` | `Lidmaatschappen.determineType(field("Lid/Leden"));` |
+| `Einde Calculation` | JavaScript *(Hidden)* | `No` | `Lidmaatschappen.calculateEinde(field("Start"));` |
+| `Einde` | JavaScript *(Status)* | `No` | `Lidmaatschappen.formatEinde(field("Einde Calculation"));` |
+| `Status` | JavaScript *(Status)* | `Yes` | `Lidmaatschappen.calculateStatus(field("Einde Calculation"));` |
+| `Status Kleur` | JavaScript *(Hidden)* | `Yes` | `Lidmaatschappen.calculateStatusKleur(field("Status"));` |
 
-- **Execute script in real time:** `No` — bestaande historische entries herberekenen niet meer bij weergave (*View*) wanneer tarieven later wijzigen.
-- **Expliciete type-mapping met veilige fallback:** `Individueel` gebruikt `tarieven.individueel`, `Familie` gebruikt `tarieven.familie`, en een leeg of onbekend `type` geeft `0` terug (in plaats van stilzwijgend het familietarief aan te rekenen).
+### Gedrag & randgevallen
 
-```js
-Lidmaatschappen.calculateBedrag(field("type"), { individueel: 12, familie: 18 });
-```
+- **`Type`:** `Familie` bij meer dan 1 gekoppeld lid in `Lid/Leden`, `Individueel` bij exact 1 gekoppeld lid, en `""` wanneer nog geen lid gekoppeld is (Rhino-veilig voor Java `Entry[]`). Zet **Execute script in real time** op **`Yes`** zodat `Type` meteen bijwerkt na `Entry.link()` vanuit de wizard én wanneer later gezinsleden worden toegevoegd.
+- **`Einde Calculation`:** Berekent de **laatste vrijdag van maand `Start + 11 maanden`** (`23:59:59.999`), exact overeenkomend met de oorspronkelijke Moment.js-berekening.
+- **`Einde`:** Formatteert `Einde Calculation` via `moment.min.js` als `dddd, DD MMMM YYYY` (bv. `Friday, 26 November 2027`).
+- **`Status`:** Vergelijkt op kalenderdagniveau (`geldig` t.e.m. de laatste vrijdag zelf, `vervallen` vanaf de dag erna). Zet **Execute script in real time** op **`Yes`** zodat verlopen lidmaatschappen automatisch bijwerken.
+- **`Status Kleur`:** `green` bij `geldig`, `red` bij `vervallen`. Zet **Execute script in real time** op **`Yes`** zodat de kleur meebeweegt wanneer het real-time veld `Status` naar `vervallen` omslaat.
+- **`Lidmaatschappen.calculateBedrag(field("Type"), { individueel: 12, familie: 18 })`:** Pure helper voor het berekenen van het tarief (`Lidgeld`), gebruikt door de `Check-in` wizard bij het aanmaken van nieuwe of verlengde lidmaatschappen.
 
 ---
 
-## 3. Gebruikte Memento-velden
+## 3. Volledig Memento-schema (`Lidmaatschappen`)
 
-| Library | Veldnaam | Gebruik |
+| Veldnaam | Memento Veldtype | Rol / Beschrijving |
 | --- | --- | --- |
-| `Lidmaatschappen` | `type` | Keuzelijst: `Individueel`, `Familie` |
-| `Lidmaatschappen` | *(JavaScript Field)* | Berekend lidmaatschapsbedrag via `Lidmaatschappen.calculateBedrag(...)` (`Execute script in real time: No`) |
+| `Lid/Leden` | Link to entry → `Leden` | **Name** — 1 persoon (`Individueel`) of meerdere personen (`Familie`) |
+| `Type` | JavaScript | **Description** — `Individueel` of `Familie` via `Lidmaatschappen.determineType(...)` |
+| `Lidgeld` | Currency | **Description** — Gesnapshot lidmaatschapsbedrag (geschreven door de wizard of handmatig) |
+| `Start` | Date | Startdatum van het lidmaatschap |
+| `Einde Calculation` | JavaScript | **Hidden** — Einddatum (`Date`, laatste vrijdag van maand `Start + 11`) via `Lidmaatschappen.calculateEinde(...)` |
+| `Status` | JavaScript | **Status** — `geldig` of `vervallen` via `Lidmaatschappen.calculateStatus(...)` |
+| `Status Kleur` | JavaScript | **Hidden** — `green` of `red` via `Lidmaatschappen.calculateStatusKleur(...)` |
+| `Einde` | JavaScript | **Status** — Leesbare einddatum via `Lidmaatschappen.formatEinde(...)` |

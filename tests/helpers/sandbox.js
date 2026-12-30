@@ -172,3 +172,63 @@ export function mockEntry(initialFields = {}, id = undefined) {
   }
   return entry;
 }
+
+/**
+ * Wraps an array as a Rhino-style Java Entry[] array-like object (Array.isArray === false).
+ *
+ * @template T
+ * @param {T[]} items
+ */
+export function toJavaArray(items) {
+  const arrLike = { length: items.length };
+  for (let i = 0; i < items.length; i++) {
+    arrLike[i] = items[i];
+  }
+  return arrLike;
+}
+
+/**
+ * Wraps a string as a Rhino-style java.lang.String object (typeof === "object").
+ *
+ * @param {string} str
+ */
+export function javaString(str) {
+  return {
+    length: str.length,
+    charAt(i) {
+      return str.charAt(i);
+    },
+    toString() {
+      return str;
+    },
+  };
+}
+
+/**
+ * Wraps a boolean as a Rhino-style java.lang.Boolean object (typeof === "object").
+ *
+ * @param {boolean} value
+ */
+export function javaBoolean(value) {
+  return {
+    booleanValue() {
+      return Boolean(value);
+    },
+    toString() {
+      return String(Boolean(value));
+    },
+  };
+}
+
+/**
+ * Wraps a Date as a Rhino-style java.util.Date object.
+ *
+ * @param {Date} date
+ */
+export function javaDate(date) {
+  return {
+    getTime() {
+      return date.getTime();
+    },
+  };
+}

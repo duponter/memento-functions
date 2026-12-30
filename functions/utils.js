@@ -58,6 +58,42 @@ var Utils = (function () {
   }
 
   /**
+   * Normalizes a raw Link-to-Entry field value (JS array, Rhino Java Entry[], or single Entry)
+   * into a plain JS array of valid Entry objects.
+   *
+   * Execute script in real time: No
+   * @example Utils.toEntryList(field("Lid/Leden"));
+   * @param {Array<object>|object|null} value
+   * @returns {Array<object>}
+   */
+  function toEntryList(value) {
+    var list = [];
+    if (isArrayLike(value)) {
+      for (var i = 0; i < value.length; i++) {
+        if (value[i] && typeof value[i] === "object") {
+          list.push(value[i]);
+        }
+      }
+    } else if (value && typeof value === "object" && typeof value.field === "function") {
+      list.push(value);
+    }
+    return list;
+  }
+
+  /**
+   * Returns all Entry objects from a Link-to-Entry field as a plain JS array.
+   *
+   * Execute script in real time: No
+   * @example Utils.linkedEntries(entry(), "Lid/Leden");
+   * @param {object|null} entryObj
+   * @param {string} name
+   * @returns {Array<object>}
+   */
+  function linkedEntries(entryObj, name) {
+    return toEntryList(safeField(entryObj, name));
+  }
+
+  /**
    * Returns the first Entry from a Link-to-Entry field, or null when empty.
    *
    * Execute script in real time: No
@@ -208,12 +244,80 @@ var Utils = (function () {
     return date ? date.getFullYear() * 10000 + (date.getMonth() + 1) * 100 + date.getDate() : null;
   }
 
+  /**
+   * Normalizes a JS boolean or boxed Rhino java.lang.Boolean; returns false for other values.
+   *
+   * Execute script in real time: No
+   * @example Utils.toBoolean(arg("Alle uitleningen terug"));
+   * @param {*} value
+   * @returns {boolean}
+   */
+  function toBoolean(value) {
+    if (value === true) {
+      return true;
+    }
+    if (!value || typeof value !== "object") {
+      return false;
+    }
+    if (Object.prototype.toString.call(value) === "[object Boolean]") {
+      return value.valueOf() === true;
+    }
+    return typeof value.booleanValue === "function" && value.booleanValue() === true;
+  }
+
+  /**
+   * Compares two Memento Entry objects by object identity or non-empty entry id.
+   *
+   * Execute script in real time: No
+   * @example Utils.isSameEntry(entryA, entryB);
+   * @param {object|null} a
+   * @param {object|null} b
+   * @returns {boolean}
+   */
+  function isSameEntry(a, b) {
+    if (!a || !b || typeof a !== "object" || typeof b !== "object") {
+      return false;
+    }
+    if (a === b) {
+      return true;
+    }
+    var hasIdA = a.id !== null && a.id !== undefined && String(a.id) !== "";
+    var hasIdB = b.id !== null && b.id !== undefined && String(b.id) !== "";
+    return hasIdA && hasIdB && String(a.id) === String(b.id);
+  }
+
+  /**
+   * Returns true when an array or Rhino Java Entry[] contains target (by reference or entry id).
+   *
+   * Execute script in real time: No
+   * @example Utils.containsEntry(uitleningen, loan);
+   * @param {Array<object>|null} list
+   * @param {object|null} target
+   * @returns {boolean}
+   */
+  function containsEntry(list, target) {
+    if (!isArrayLike(list) || !target || typeof target !== "object") {
+      return false;
+    }
+    for (var i = 0; i < list.length; i++) {
+      if (isSameEntry(list[i], target)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   return {
     isArrayLike: isArrayLike,
     safeField: safeField,
+    toEntryList: toEntryList,
+    linkedEntries: linkedEntries,
     firstLink: firstLink,
     cleanLine: cleanLine,
     isUnset: isUnset,
+    toBoolean: toBoolean,
+    isSameEntry: isSameEntry,
+    containsEntry: containsEntry,
     roundCurrency: roundCurrency,
     toAmount: toAmount,
     toDate: toDate,

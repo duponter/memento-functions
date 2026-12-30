@@ -1,24 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { loadFunctions, mockEntry } from "./helpers/sandbox.js";
-
-function javaString(str) {
-  return {
-    charAt(i) {
-      return str.charAt(i);
-    },
-    toString() {
-      return str;
-    },
-  };
-}
-
-function javaDate(date) {
-  return {
-    getTime() {
-      return date.getTime();
-    },
-  };
-}
+import { javaBoolean, javaDate, javaString, loadFunctions, mockEntry, toJavaArray } from "./helpers/sandbox.js";
 
 describe("functions/utils.js", () => {
   const { Utils } = loadFunctions("utils.js");
@@ -74,6 +55,35 @@ describe("functions/utils.js", () => {
       ["non-numeric length", { length: "1" }],
     ])("returns false for %s", (_name, input) => {
       expect(Utils.isArrayLike(input)).toBe(false);
+    });
+  });
+
+  describe("toEntryList and linkedEntries", () => {
+    const entryA = mockEntry({ Naam: "Peeters" }, "id-1");
+    const entryB = mockEntry({ Naam: "Janssens" }, "id-2");
+
+    test.each([
+      ["JS array filtering out null and primitive slots", [entryA, null, "x", entryB], [entryA, entryB]],
+      ["Rhino Java Entry[] wrapper", toJavaArray([entryA, null, entryB]), [entryA, entryB]],
+      ["single Entry object", entryA, [entryA]],
+      ["empty JS array", [], []],
+      ["empty Rhino Java Entry[]", toJavaArray([]), []],
+      ["plain object without field()", {}, []],
+      ["primitive string (not array-like)", "Peeters", []],
+      ["null", null, []],
+      ["undefined", undefined, []],
+    ])("toEntryList handles %s", (_name, input, expected) => {
+      expect(Utils.toEntryList(input)).toEqual(expected);
+    });
+
+    test.each([
+      ["JS array field", mockEntry({ "Lid/Leden": [entryA, entryB] }), [entryA, entryB]],
+      ["Rhino Java Entry[] field", mockEntry({ "Lid/Leden": toJavaArray([entryA, entryB]) }), [entryA, entryB]],
+      ["single Entry field", mockEntry({ "Lid/Leden": entryA }), [entryA]],
+      ["missing field", mockEntry({}), []],
+      ["null entry", null, []],
+    ])("linkedEntries handles %s", (_name, entryObj, expected) => {
+      expect(Utils.linkedEntries(entryObj, "Lid/Leden")).toEqual(expected);
     });
   });
 
@@ -240,6 +250,82 @@ describe("functions/utils.js", () => {
       ["null", null],
     ])("returns null for %s", (_name, input) => {
       expect(Utils.dayKey(input)).toBeNull();
+    });
+  });
+
+  describe("toBoolean", () => {
+    test.each([
+      ["primitive true", true],
+      ["Rhino java.lang.Boolean.TRUE", javaBoolean(true)],
+      ["boxed Boolean(true)", new Boolean(true)],
+    ])("returns true for %s", (_name, input) => {
+      expect(Utils.toBoolean(input)).toBe(true);
+    });
+
+    test.each([
+      ["primitive false", false],
+      ["Rhino java.lang.Boolean.FALSE", javaBoolean(false)],
+      ["boxed Boolean(false)", new Boolean(false)],
+      ["truthy string 'true'", "true"],
+      ["number 1", 1],
+      ["plain object", {}],
+      ["null", null],
+      ["undefined", undefined],
+    ])("returns false for %s", (_name, input) => {
+      expect(Utils.toBoolean(input)).toBe(false);
+    });
+  });
+
+  describe("isSameEntry", () => {
+    const entryA = mockEntry({ Naam: "Peeters" }, "id-1");
+    const entryACopy = mockEntry({ Naam: "Peeters" }, "id-1");
+    const entryZeroA = mockEntry({ Naam: "Zero" }, 0);
+    const entryZeroB = mockEntry({ Naam: "Zero" }, 0);
+    const entryNoId = mockEntry({ Naam: "NoId" });
+
+    test.each([
+      ["same object reference", entryNoId, entryNoId],
+      ["distinct objects with same string id", entryA, entryACopy],
+      ["distinct objects with same numeric id 0", entryZeroA, entryZeroB],
+    ])("returns true for %s", (_name, a, b) => {
+      expect(Utils.isSameEntry(a, b)).toBe(true);
+    });
+
+    test.each([
+      ["different ids", entryA, mockEntry({ Naam: "Peeters" }, "id-2")],
+      ["one missing id", entryA, entryNoId],
+      ["both empty string ids", mockEntry({}, ""), mockEntry({}, "")],
+      ["null and null", null, null],
+      ["undefined and undefined", undefined, undefined],
+      ["matching primitives", "id-1", "id-1"],
+    ])("returns false for %s", (_name, a, b) => {
+      expect(Utils.isSameEntry(a, b)).toBe(false);
+    });
+  });
+
+  describe("containsEntry", () => {
+    const entryA = mockEntry({ Title: "Catan" }, "u-1");
+    const entryACopy = mockEntry({ Title: "Catan" }, "u-1");
+    const entryB = mockEntry({ Title: "Wingspan" }, "u-2");
+    const entryNoId = mockEntry({ Title: "Azul" });
+
+    test.each([
+      ["same object reference in JS array", [entryB, entryNoId], entryNoId],
+      ["matching id in JS array", [entryB, entryA], entryACopy],
+      ["matching id in Rhino Java Entry[]", toJavaArray([null, entryA, entryB]), entryACopy],
+    ])("returns true for %s", (_name, list, target) => {
+      expect(Utils.containsEntry(list, target)).toBe(true);
+    });
+
+    test.each([
+      ["target not in list", [entryB], entryA],
+      ["empty JS array", [], entryA],
+      ["empty Rhino Java Entry[]", toJavaArray([]), entryA],
+      ["list is null", null, entryA],
+      ["target is null", [null, entryA], null],
+      ["target is primitive", [entryA], "u-1"],
+    ])("returns false for %s", (_name, list, target) => {
+      expect(Utils.containsEntry(list, target)).toBe(false);
     });
   });
 });

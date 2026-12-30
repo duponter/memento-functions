@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { loadFunctions, mockEntry } from "../helpers/sandbox.js";
+import { javaString, loadFunctions, mockEntry } from "../helpers/sandbox.js";
 
 function makeLid(voornaam, naam, id = undefined) {
   return mockEntry({ Voornaam: voornaam, Naam: naam }, id);
@@ -27,6 +27,21 @@ describe("functions/forummortsel/leden.js", () => {
       ["second entry is null", makeLid("Jan", "Peeters", "lid-1"), null],
     ])("considers members different when %s", (_name, lidA, lidB) => {
       expect(Leden.isSame(lidA, lidB)).toBe(false);
+    });
+  });
+
+  describe("fullName", () => {
+    test.each([
+      ["both Voornaam and Naam", makeLid("Jan", "Peeters"), "Jan Peeters"],
+      ["whitespace and line breaks trimmed", makeLid(" Jan\n ", " De\r\nVries "), "Jan De Vries"],
+      ["only Voornaam", makeLid("Jan", ""), "Jan"],
+      ["only Naam", makeLid(null, "Peeters"), "Peeters"],
+      ["both empty", makeLid("", "  "), ""],
+      ["Rhino java.lang.String fields", makeLid(javaString(" Jan "), javaString("Peeters")), "Jan Peeters"],
+      ["non-Entry object without field()", {}, ""],
+      ["null entry", null, ""],
+    ])("formats %s", (_name, lid, expected) => {
+      expect(Leden.fullName(lid)).toBe(expected);
     });
   });
 });

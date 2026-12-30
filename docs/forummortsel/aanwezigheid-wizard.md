@@ -1,121 +1,189 @@
-# Aanwezigheid Wizard — Specificatie
+# Aanwezigheid Wizard — Specificatie & Memento Setup Guide
 
-> **Status:** Planned (Blocked on prerequisites)
+> **Status:** Implemented (v1 — Fase 1 inline `tarieven`/`rekening`; Fase 2 `Instellingen` & Stap 4 nieuwe uitleningen uitgesteld)
 > **Domain Context:** Zie [`docs/forummortsel/glossary.md`](glossary.md) voor alle begrippen, libraries en business rules.
-> **Configuratie (Fase 2):** Zie [`docs/forummortsel/instellingen-library.md`](instellingen-library.md) voor de 6e library `Instellingen` (datum-geversioneerde tarieven & SEPA-rekeninggegevens).
-> **Target Platforms:** Memento Database op **Android phone** en **iOS** (100% offline werking vereist).
+> **Configuratie (Fase 2 — uitgesteld):** Zie [`docs/forummortsel/instellingen-library.md`](instellingen-library.md) voor de geplande 6e library `Instellingen`.
+> **Target Platforms:** Memento Database op **Windows Desktop**, **Android phone** en **iOS** (100% offline werking vereist).
 
 ---
 
-## 1. Prerequisites (Verplicht vóór implementatie)
+## 1. Prerequisites (Afgerond)
 
-Begin **niet** met de implementatie van deze wizard voordat alle onderstaande punten zijn afgerond:
-
-1. **Bestaande functies integreren:** De huidige Memento-functies van Forum Mortsel moeten eerst overgebracht worden naar `functions/forummortsel/*.js` (strict ES5, pure functions) met volledige unit tests onder `tests/forummortsel/*.test.js` (`./test.sh` groen).
-2. **Bestaande bugs oplossen:** Gekende bugs in de bestaande functies moeten eerst opgelost en afgedekt zijn met regressietests.
-3. **Exacte Memento-schema's documenteren:** De exacte veldnamen, veldtypes en *Link to Entry*-richtingen van de 5 libraries (`Collectie`, `Leden`, `Lidmaatschappen`, `Uitleningen`, `Aanwezigheden`) moeten vastgelegd zijn.
-4. ~~**Android + iOS UI smoke test uitvoeren:**~~ **Afgerond (december 2026)** op Windows Desktop, Android en iOS — zie [Sectie 6](#6-platformverificatie-windows-desktop-android--ios). Uitkomst: `ui()`, `dialog().negativeButton()` en `entry.show()` werken **niet** op iOS; de wizard gebruikt daarom de geverifieerde cross-platform `arg()`-architectuur.
+1. ~~**Bestaande functies integreren:**~~ Afgerond in `functions/utils.js`, `functions/sepa-qr.js` en `functions/forummortsel/*.js` (strict ES5, pure functions).
+2. ~~**Bestaande bugs oplossen & Rhino `Entry[]`-compatibiliteit:**~~ Afgerond en afgedekt met regressietests (`./test.sh`).
+3. ~~**Exacte Memento-schema's vastgelegd:**~~ Geverifieerd voor `Leden`, `Lidmaatschappen` (`docs/forummortsel/lidmaatschappen.md`), `Uitleningen` (`docs/forummortsel/uitleningen.md`) en `Aanwezigheden` (`docs/forummortsel/aanwezigheden.md`).
+4. ~~**Android + iOS + Desktop UI smoke test:**~~ Afgerond (december 2026) — zie [Sectie 6](#6-platformverificatie-windows-desktop-android--ios).
 
 ---
 
-## 2. Doel & Scope
+## 2. Doel & Cross-Platform Architectuur
 
-Een snelle, foutbestendige **check-in wizard** bouwen voor clubavonden van Forum Mortsel, zodat een vrijwilliger op een **Android- of iOS-telefoon** (zonder internetverbinding) in enkele tikken een bezoeker of jaarlid kan inchecken.
+Een snelle, foutbestendige **check-in wizard** voor clubavonden van Forum Mortsel, zodat een vrijwilliger op **Windows Desktop, Android of iOS** (100% offline) in enkele tikken een bezoeker of jaarlid kan inchecken.
 
-### Gekozen architectuur: Cross-platform `Entries in List` Action met native `arg()` op `Leden`
+### Gekozen architectuur: `Entries in List` Action (`Check-in`) met native `arg()` op `Leden`
 
-Gebaseerd op de platformverificatie op Windows Desktop, Android en iOS (zie [Sectie 6](#6-platformverificatie-windows-desktop-android--ios)):
-
-- **Startpunt in `Leden`:** Gebruik Memento's ingebouwde snelle zoekfunctie in `Leden` (en de native `+`-knop voor nieuwe bezoekers) om een persoon te selecteren of aan te maken.
-- **1-tik `Entries in List` Action (`Check-in`) op `Leden`:** Werkt op Windows Desktop, Android en iOS (`entry()` is meteen het geselecteerde `Lid`; op iOS wordt een standaard `▶`-icoon getoond i.p.v. het gekozen icoon).
-- **Invoer & annulering via native Action Arguments (`arg()`):** Omdat iOS geen `ui()` en geen `dialog().negativeButton()` ondersteunt, worden keuzes (bv. clubavonddatum, nieuw/hernieuwd lidmaatschap) opgevraagd via Memento's native Action Arguments-formulier. Dit formulier biedt op alle platformen native **Annuleer / OK**-knoppen vóór het script start (gegarandeerd geen gedeeltelijke schrijfacties bij annuleren).
-- **Teruggebrachte spellen (`Uitleningen`):** Omdat iOS geen dynamische `ui().checkbox(...)`-lijsten ondersteunt, worden teruggebrachte spellen afgehandeld via een aparte 1-tik `Entries in List` / Entry Action (`Teruggebracht`) op `Uitleningen` (of een expliciete optie in de Action Arguments voor alle openstaande uitleningen van dit `Lid`).
-- **100% offline SEPA QR:** Na het aanmaken van de `Aanwezigheid` toont het script een cross-platform 1-knops overzichtsdialoog (`dialog().title().text().positiveButton(...).show()`) met de kostenopsplitsing en het totaalbedrag:
-  - Op **Android & Windows Desktop** opent `aanwezigheid.show()` in de knop-callback direct de nieuwe `Aanwezigheid`, zodat het bestaande **Memento Barcode/QR-veld** meteen scanbaar is.
-  - Op **iOS** is `entry.show()` een no-op; de vrijwilliger leest het totaal in het overzichtsdialoog en opent de net aangemaakte `Aanwezigheid` (bovenaan in `Aanwezigheden` of via de gekoppelde entries op het `Lid`) voor de offline SEPA QR-code.
-- **Nieuwe uitleningen (Stap 4) zijn optioneel:** Het selecteren van nieuwe uit te lenen spellen mag in v1 weggelaten worden (spellen worden dan afzonderlijk/later op de avond via een normale `Uitleningen`-entry geregistreerd met Memento's native *Link to Entry*-picker voor `Collectie`).
-
----
-
-## 3. Gebruikersflow (Cross-platform check-in)
-
-1. **Lid selecteren / aanmaken (native in `Leden`):**
-   - Zoek bestaand `Lid` in `Leden` of maak eerst een nieuw `Lid` aan via `+`.
-   - Tik rechtstreeks in de lijst op de **`Entries in List` Action `Check-in`** op dat `Lid` (op iOS het `▶`-icoon op de rij).
-2. **Invoer & bevestigen via native Action Arguments (`arg()`):**
-   - Memento opent automatisch het native argumentenformulier (met native **Annuleer** en **OK**):
-     - **Clubavonddatum** (standaard vandaag)
-     - **Nieuw / hernieuwd lidmaatschap:** `Geen` (standaard), `Individueel`, of `Familie`
-     - *(Optioneel, afhankelijk van open beslissing)* Optie voor openstaande uitleningen (of afhandeling via aparte 1-tik Action `Teruggebracht` op `Uitleningen` vóór/tijdens de check-in).
-   - Bij **Annuleer**: het script wordt **niet** uitgevoerd — gegarandeerd geen enkele wijziging in de database.
-   - Bij **OK**: het script berekent op basis van de clubavonddatum:
-     - Status: `eerste bezoek`, `jaarlid` (met geldig `Lidmaatschap` op die datum), of `bezoeker`.
-     - Toepasselijke **avondbijdrage**, eventueel **lidmaatschap** en eventuele **teruggebrachte uitleningen**.
-     - Voert alle database-updates uit (zie [Sectie 4](#4-achterliggende-database-acties)).
-3. **Overzicht verschuldigd bedrag & offline SEPA QR:**
-   - Toon een 1-knops dialoog (`dialog().title().text().positiveButton(...).show()` — compatibel met Android, Windows Desktop én iOS) met de transparante opsplitsing:
-     - Avondbijdrage (gratis 1e bezoek / jaarlid / bezoeker)
-     - Nieuw/hernieuwd lidmaatschap (indien gekozen)
-     - Teruggebrachte uitleningen (aantal spellen + bedrag)
-     - **Totaal verschuldigd bedrag**
-   - De positieve knop roept `aanwezigheid.show()` aan:
-     - **Android & Windows Desktop:** opent direct de nieuw aangemaakte `Aanwezigheid` met de offline **Barcode/QR-code** scanbaar op het scherm.
-     - **iOS:** sluit het overzichtsdialoog (`entry.show()` navigeert niet op iOS); de vrijwilliger opent de nieuwe `Aanwezigheid` via `Aanwezigheden` (nieuwste bovenaan) of de gekoppelde `Aanwezigheden` van het `Lid` om de offline SEPA QR-code te tonen.
-4. *(Optioneel — enkel indien jaarlid en indien opgenomen in scope)* **Nieuwe spellen uitlenen:**
-   - Spellen uit `Collectie` worden uitgeleend via een normale `Uitleningen`-entry met Memento's native *Link to Entry*-picker (of als optionele vervolgactie).
+- **Startpunt in `Leden`:** Gebruik Memento's ingebouwde zoekbalk in `Leden` (of `+` voor een nieuwe bezoeker) en tik direct op de rij-actie **`Check-in`** (op iOS weergegeven als `▶`).
+- **Invoer & annulering via native Action Arguments (`arg()`):**
+  - Memento toont vóór uitvoering het native argumentenformulier met **Annuleer / OK** op alle 3 platformen (gegarandeerd nul database-schrijfacties bij Annuleer).
+  - **Geen `ui()`, `dialog().view()`, `.negativeButton()`, `.neutralButton()` of `.autoDismiss()`** — deze zijn `undefined` op iOS.
+- **3 compacte Action Arguments:**
+  1. **`Datum`** (`Date`, standaard vandaag) — clubavonddatum (historisch datumvast).
+  2. **`Hoedanigheid`** (`Single-choice List`, standaard `Automatisch`) — auto-detecteert `Jaarlid` / `Eerste deelname` / `Eénmalig`, maar is met 1 tik overschrijfbaar (`Eerste deelname`, `Eénmalig`, `Jaarlid`, `Nieuw jaarlid`, `Nieuw jaarlid - familie`).
+  3. **`Alle uitleningen terug`** (`Boolean` / checkbox, standaard `false`) — zet in 1 tik alle openstaande uitleningen van dit `Lid` op teruggebracht (`In = Datum`, `Teruggebracht = "Ja"`).
+     - *Platformbeperking:* Memento's native Action Arguments zijn statisch en kunnen niet dynamisch verborgen worden wanneer een `Lid` geen openstaande uitleningen heeft; indien er geen openstaande uitleningen zijn is de optie een veilige no-op.
+     - *Instructie gedeeltelijke terugbrenging:* Brengt een jaarlid slechts een deel van de geleende spellen terug? Zet de individuele teruggebrachte spellen **eerst** op `Teruggebracht = Ja` in `Uitleningen` (via de bestaande lijst-trigger), en voer daarna `Check-in` uit met `Alle uitleningen terug` **uitgevinkt** — de wizard telt automatisch alle spellen mee die op de clubavonddatum teruggebracht zijn.
+- **Dubbele check-in bescherming:** Wanneer het `Lid` al een `Aanwezigheid` heeft op dezelfde `Datum`, maakt de wizard geen duplicaat aan en opent (op Desktop/Android) het bestaande record.
+- **100% offline overzicht & SEPA QR:** Na het aanmaken van de records toont de wizard het volledige kostenoverzicht en totaalbedrag via het iOS-veilige 1-knops dialoog (`dialog().title().text().positiveButton().show()`):
+  - **Windows Desktop & Android:** `OK` roept `aanwezigheid.show()` aan en opent direct de nieuwe `Aanwezigheid` met het offline **SEPA QR Barcode-veld**.
+  - **iOS:** `entry.show()` is een no-op; de vrijwilliger leest het volledige overzicht en totaalbedrag in het dialoog en opent daarna de nieuwste `Aanwezigheid` (bovenaan in `Aanwezigheden` of via de gekoppelde entries op het `Lid`) voor de offline SEPA QR-code.
 
 ---
 
-## 4. Achterliggende database-acties (bij Bevestig)
+## 3. Vastgelegde Business Rules & Beslissingen (v1)
 
-Alle schrijfacties gebeuren **pas bij definitieve bevestiging** (geen halve entries bij voortijdig afbreken):
-
-1. **`Aanwezigheden` — Insert:**
-   - Maak 1 nieuwe `Aanwezigheid`-entry gekoppeld aan `Lid` en clubavonddatum.
-   - Bewaar de berekende kostencomponenten (avondbijdrage, lidmaatschap, uitleenkost), het totaalbedrag, en de gegenereerde EPC/SEPA QR-payload voor het Barcode/QR-veld.
-2. **`Lidmaatschappen` — Create of Update *(indien gekozen)*:**
-   - Maak een nieuw `Lidmaatschap` aan (of verleng een aansluitend bestaand `Lidmaatschap`, afhankelijk van definitieve keuze in open beslissingen) gekoppeld aan `Lid`, met geldigheid op maandniveau (12 kalendermaanden incl. startmaand: maand *M* t.e.m. eind maand *M + 11*).
-3. **`Uitleningen` — Update voor teruggebrachte spellen *(indien geselecteerd)*:**
-   - Werk elke aangevinkte openstaande `Uitlening` bij met de terugbrengdatum en de berekende uitleenkost.
-4. **`Uitleningen` — Insert voor nieuwe uitleningen *(optioneel, enkel bij Stap 4)*:**
-   - Maak per nieuw uitgeleend spel 1 entry in `Uitleningen` gekoppeld aan `Lid` en `Collectie`.
+| Onderwerp | Vastgelegde regel in v1 |
+| --- | --- |
+| **`Eerste deelname` detectie** | Automatisch wanneer het `Lid` **0 eerdere `Aanwezigheden`** heeft met `Datum < clubavondDatum` en geen actief lidmaatschap op `clubavondDatum`. Altijd **overschrijfbaar** via het `Hoedanigheid`-argument. |
+| **Geldigheid `Lidmaatschap`** | Van `Start` t.e.m. de **laatste vrijdag van maand `Start + 11 maanden`** (`Lidmaatschappen.calculateEinde`), geëvalueerd op `clubavondDatum` (historisch datumvast). |
+| **Verlengen vs. nieuw `Lidmaatschap`** | Bij `Nieuw jaarlid` of `Nieuw jaarlid - familie` wordt een nieuwe entry in `Lidmaatschappen` aangemaakt met `Start` + `Lidgeld` en gekoppelde `Lid/Leden`. Is er al een actief (of toekomstig) lidmaatschap dat eindigt in maand *E* (`>= clubavondDatum`), dan start de nieuwe periode aansluitend op de **1e van maand *E + 1*** (+1 jaar aansluitend op de huidige einddatum, met behoud van `Lidgeld`-historiek). |
+| **`Familie`-lidmaatschap & gezinsleden** | Memento Action Arguments ondersteunen geen `Link to entry`-picker. Bij een **verlenging** van een actief familielidmaatschap neemt de wizard automatisch alle bestaande `Lid/Leden` over. Bij een **nieuw** familielidmaatschap koppelt de wizard het ingecheckte `Lid` en toont het overzichtsdialoog een expliciete herinnering om de overige gezinsleden direct daarna toe te voegen in `Lidmaatschappen`. |
+| **Teruggebrachte spellen (`Uitleningen`)** | Terugbrengen en afrekenen van uitleningen gebeurt **onvoorwaardelijk** (ongeacht `Hoedanigheid`); enkel het maken van *nieuwe* uitleningen vereist een actief lidmaatschap. Individuele/gedeeltelijke terugbrengingen gebeuren vóór check-in via de bestaande `Teruggebracht`-trigger in `Uitleningen`; voor "alles terug" zet het `Alle uitleningen terug`-vinkje alle open uitleningen op `In = Datum` en `Teruggebracht = "Ja"`. |
+| **Uitgesteld naar v2** | Fase 2 (`Instellingen`-library) en Stap 4 (nieuwe spellen uitlenen vanuit de wizard) zijn bewust uitgesteld; tarieven & rekening blijven in v1 inline in het Action-script en nieuwe uitleningen blijven via Memento's native picker in `Uitleningen`. |
 
 ---
 
-## 5. Architectuur: Pure Functions vs. Memento Action Script
+## 4. Pure ES5 Functies in deze Repo
 
-Volg strikt de regels uit [`AGENTS.md`](../../AGENTS.md):
+Alle business logic staat in strict ES5 pure functions (zonder bare Memento globals, zonder hardcoded tarieven of IBAN):
 
-### A. Pure ES5 business logic in `functions/forummortsel/*.js` (in deze repo)
-
-Alle domeinregels, berekeningen en payload-opbouw komen in pure, unit-geteste ES5-functies (zonder hardcoded tarieven, zonder hardcoded IBAN/rekeninghouder, en zonder bare Memento globals zoals `entry()` of `libByName()`):
-
+- **`functions/forummortsel/leden.js` (`Leden`):**
+  - `Leden.isSame(lidA, lidB)` — identiteitsvergelijking op `id` of genormaliseerde `Voornaam` + `Naam`.
+  - `Leden.fullName(lid)` — veilige opmaak van `"Voornaam Naam"`.
 - **`functions/forummortsel/lidmaatschappen.js` (`Lidmaatschappen`):**
-  - Controleren of een `Lid` op een gegeven clubavonddatum een actief `Lidmaatschap` heeft (op basis van doorgegeven `Lidmaatschap`-entries).
-  - Berekenen van de einddatum op maandniveau (`M` → laatste dag van `M + 11`).
-  - Opbouwen van een nieuw/verlengd lidmaatschap-payloadobject.
+  - Geëxternaliseerde JS-velden: `determineType`, `calculateBedrag`, `calculateEinde`, `formatEinde`, `calculateStatus`, `calculateStatusKleur`.
+  - Wizard-logica: `findActiveForLid`, `isActiveForLid`, `buildRenewalPayload`.
 - **`functions/forummortsel/uitleningen.js` (`Uitleningen`):**
-  - Filteren van openstaande uitleningen uit een lijst `Uitlening`-entries.
-  - Berekenen van het aantal uitleenperiodes (clubavond-intervallen / kalendermaanden) en de kostprijs per spel (tarief als parameter).
-  - Berekenen van het totaal voor de geselecteerde teruggebrachte spellen.
+  - `filterForLid`, `filterOpenForLid`, `calculatePeriode`, `calculateBedrag`, `formatSpelLines`, `formatUitgeleendeSpellen`, `switchTeruggebracht`.
 - **`functions/forummortsel/aanwezigheden.js` (`Aanwezigheden`):**
-  - Bepalen van de avondbijdrage (`eerste bezoek` / `jaarlid` / `bezoeker`, met tarieven als parameters).
-  - Berekenen van de volledige kostenopsplitsing en het eindtotaal (enkel de 3 componenten: avondbijdrage + lidmaatschap + uitleenkost).
-  - Genereren van de **EPC069-12 SEPA QR-payload** (met rekeningnummer/IBAN, rekeninghouder, bedrag en mededeling als parameters).
-- Cross-library aanroepen tussen bestanden in `functions/forummortsel/` zijn toegestaan mits expliciet gedocumenteerd met `Requires:` in de bestands-JSDoc.
+  - `bijdrageForHoedanigheid`, `normalizeUitleningenBedrag`, `createBetalingQR`, `calculateReadOnlyFields`.
+  - Wizard-logica: `findForLidOnDate`, `hasPriorAanwezigheid`, `resolveHoedanigheid`, `planCheckIn`.
 
-### B. Dunne Memento Action-laag (in Memento Database)
+---
 
-Het Memento Action-script op `Leden` (`Entries in List` Action met native Action Arguments) bevat **geen** duplicatie van business logic en beperkt zich tot:
-- Ophalen van `entry()` (`Lid`), gebruikerskeuzes via `arg(...)`, en gerelateerde records via `libByName(...)` / `linksTo(...)` / `entries()`.
-- Aanroepen van de pure functies uit `functions/forummortsel/*.js` met de geconfigureerde tarieven en SEPA-parameters.
-- Uitvoeren van `.create(...)` / `.set(...)` / `.link(...)`.
-- Tonen van het kostenoverzicht via de iOS-veilige 1-knops dialoog-subset (`dialog().title(...).text(...).positiveButton(...).show()` — **nooit** `ui()`, `.view()`, `.negativeButton()`, `.neutralButton()` of `.autoDismiss()` gebruiken!) en het aanroepen van `aanwezigheid.show()` (opent de QR-entry direct op Android & Windows Desktop; veilige no-op op iOS).
+## 5. Memento Setup Guide (`Check-in` Action op `Leden`)
 
-### Vereiste Memento-permissies (per toestel in te stellen)
+### Stap A — Maak de Action aan op `Leden`
 
-- **Library Access:** `Leden`, `Lidmaatschappen`, `Uitleningen`, `Aanwezigheden`, `Instellingen` (zie [`instellingen-library.md`](instellingen-library.md)) en `Collectie` indien Stap 4 geactiveerd wordt.
-- **Network permission:** **Niet nodig** (100% offline werking via Barcode/QR-veld).
+1. Open library **`Leden`** → **Scripts** → **`+`** → **Action**.
+2. **Name:** `Check-in`
+3. **Place of action:** **`Entries in List`** *(werkt op Desktop, Android en iOS; op iOS toont Memento een standaard `▶`-icoon)*.
+
+### Stap B — Configureer de Action Arguments (tab **Arguments**)
+
+Voeg deze 3 argumenten toe in exact deze volgorde (let op exacte spelling/hoofdletters):
+
+| Argument Name | Type | Default | Opties / Opmerking |
+| --- | --- | --- | --- |
+| `Datum` | **Date** | *(Current date / Today)* | Clubavonddatum; standaard vandaag |
+| `Hoedanigheid` | **Single-choice List** | `Automatisch` | Waarden: `Automatisch`, `Eerste deelname`, `Eénmalig`, `Jaarlid`, `Nieuw jaarlid`, `Nieuw jaarlid - familie` |
+| `Alle uitleningen terug` | **Boolean** *(Checkbox)* | `false` *(uitgevinkt)* | Zet alle openstaande uitleningen van dit lid op teruggebracht op `Datum`. Voor losse/gedeeltelijke terugbrengingen: vink eerst `Teruggebracht` aan in `Uitleningen` en laat dit uitgevinkt. |
+
+### Stap C — Koppel JavaScript Libraries (tab **JavaScript Libraries → Repositories**)
+
+1. Repository **`https://github.com/duponter/memento-functions/functions`**:
+   - Selecteer **`utils.js`** en **`sepa-qr.js`**.
+2. Repository **`https://github.com/duponter/memento-functions/functions/forummortsel`**:
+   - Selecteer **`leden.js`**, **`lidmaatschappen.js`**, **`uitleningen.js`** en **`aanwezigheden.js`**.
+3. **`moment.min.js`:** **aanvinken** (gebruikt door `Lidmaatschappen.formatEinde`).
+
+### Stap D — Stel Permissies in (tab **Permissions**)
+
+- **Library Access (lezen & schrijven):**
+  - **`Aanwezigheden`**
+  - **`Lidmaatschappen`**
+  - **`Uitleningen`**
+  - **`Collectie`** *(nodig om `Spel → Title` te lezen voor het uitleningenoverzicht)*
+- **Network permission:** **Niet** inschakelen (100% offline).
+
+> **Belangrijk:** Controleer Library Access-permissies op **elk toestel** (Windows Desktop, Android, iOS) na het synchroniseren via Memento Cloud.
+
+### Stap E — Plak het dunne Action-script
+
+Vervang `<Naam rekeninghouder>` en `<BE IBAN>` in Memento door de echte clubgegevens (committeer deze nooit in de publieke GitHub-repo):
+
+```js
+var tarieven = { nieuw: 0, jaarlid: 0, bezoeker: 2, individueel: 12, familie: 18, uitlening: 1 };
+var rekening = { houder: "<Naam rekeninghouder>", iban: "<BE IBAN>", bic: "" };
+
+var lid = entry();
+var aanwezighedenLib = libByName("Aanwezigheden");
+var lidmaatschappenLib = libByName("Lidmaatschappen");
+var uitleningenLib = libByName("Uitleningen");
+
+var plan = Aanwezigheden.planCheckIn(lid, arg("Datum"), {
+  hoedanigheid: arg("Hoedanigheid"),
+  alleUitleningenTerug: arg("Alle uitleningen terug"),
+  aanwezighedenEntries: aanwezighedenLib.entries(),
+  lidmaatschappenEntries: lidmaatschappenLib.entries(),
+  uitleningenEntries: uitleningenLib.entries(),
+  tarieven: tarieven,
+  rekening: rekening
+});
+
+if (!plan.ok) {
+  dialog()
+    .title("Check-in overgeslagen")
+    .text(plan.error)
+    .positiveButton("OK", function () {
+      if (plan.existingEntry) {
+        plan.existingEntry.show();
+      }
+    })
+    .show();
+} else {
+  for (var i = 0; i < plan.uitleningenToReturn.length; i++) {
+    plan.uitleningenToReturn[i].set("In", plan.datum);
+    plan.uitleningenToReturn[i].set("Teruggebracht", "Ja");
+  }
+
+  if (plan.lidmaatschap) {
+    var nieuwLidmaatschap = lidmaatschappenLib.create({
+      "Start": plan.lidmaatschap.start,
+      "Lidgeld": plan.lidmaatschap.lidgeld
+    });
+    for (var j = 0; j < plan.lidmaatschap.leden.length; j++) {
+      nieuwLidmaatschap.link("Lid/Leden", plan.lidmaatschap.leden[j]);
+    }
+  }
+
+  var aanwezigheid = aanwezighedenLib.create({
+    "Datum": plan.aanwezigheid.datum,
+    "Beschrijving": plan.aanwezigheid.beschrijving,
+    "Hoedanigheid": plan.aanwezigheid.hoedanigheid,
+    "Bijdrage": plan.aanwezigheid.bijdrage,
+    "Uitleningen": plan.aanwezigheid.uitleningen,
+    "Totaal": plan.aanwezigheid.totaal,
+    "Betaling": plan.aanwezigheid.betaling,
+    "Uitgeleende spellen": plan.aanwezigheid.uitgeleendeSpellen
+  });
+  aanwezigheid.link("Lid", lid);
+
+  dialog()
+    .title(plan.summaryTitle)
+    .text(plan.summaryText)
+    .positiveButton("OK", function () {
+      aanwezigheid.show();
+    })
+    .show();
+}
+```
+
+### Vrijwilligersinstructie (kort, voor aan de kassa)
+
+1. **Gedeeltelijke uitleningen terugbrengen:** Brengt een jaarlid bv. 1 van 2 geleende spellen terug? Open eerst **`Uitleningen`**, zet enkel dat spel op **`Teruggebracht = Ja`**, en start daarna de `Check-in` op het `Lid` met `Alle uitleningen terug` **uitgevinkt**.
+2. **Alle uitleningen terugbrengen:** Vink tijdens `Check-in` gewoon **`Alle uitleningen terug`** aan.
+3. **Nieuw familielidmaatschap:** Kies `Nieuw jaarlid - familie` tijdens `Check-in`, en voeg direct daarna in **`Lidmaatschappen`** de overige gezinsleden toe op het veld `Lid/Leden` (bij verlenging van een bestaand actief familielidmaatschap gebeurt dit al automatisch).
+4. **Offline SEPA QR tonen:** Op **Android** opent de nieuwe `Aanwezigheid` met QR-code automatisch na tikken op `OK`. Op **iOS** open je na `OK` de nieuwste `Aanwezigheid` bovenaan in `Aanwezigheden` (of via de gekoppelde entries op het `Lid`).
 
 ---
 
@@ -123,43 +191,55 @@ Het Memento Action-script op `Leden` (`Entries in List` Action met native Action
 
 ### Geverifieerde resultaten (smoke tests december 2026)
 
-Alle kern-API's zijn empirisch getest op **Windows Desktop**, **Android** en **iOS** (iOS draait op JavaScriptCore met een beperktere Memento-scriptinglaag):
-
 | Mogelijkheid / API | Windows Desktop | Android | iOS |
 | :--- | :---: | :---: | :---: |
-| `Entries in List` Action op `Leden` | ✅ Werkt (eigen icoon) | ✅ Werkt (eigen icoon) | ✅ Werkt *(toont standaard `▶`-icoon; minor)* |
+| `Entries in List` Action op `Leden` | ✅ Werkt (eigen icoon) | ✅ Werkt (eigen icoon) | ✅ Werkt *(standaard `▶`-icoon)* |
 | Native Action Arguments (`arg()`) | ✅ Werkt | ✅ Werkt | ✅ Werkt |
 | `libByName()` & `message()` | ✅ Werkt | ✅ Werkt | ✅ Werkt |
-| `ui()` (custom layouts, `checkbox`, `choiceBox`) | ✅ Werkt | ✅ Werkt | ❌ `undefined` (`ReferenceError: Can't find variable: ui`) |
-| `dialog().title().text().positiveButton().show()` | ✅ Werkt | ✅ Werkt | ✅ Werkt *(enige beschikbare methodes op `dialog()`)* |
+| `ui()` (custom layouts, `checkbox`, `choiceBox`) | ✅ Werkt | ✅ Werkt | ❌ `undefined` (`ReferenceError`) |
+| `dialog().title().text().positiveButton().show()` | ✅ Werkt | ✅ Werkt | ✅ Werkt *(enige beschikbare methodes)* |
 | `dialog().negativeButton()` / `.neutralButton()` / `.view()` / `.autoDismiss()` | ✅ Werkt | ✅ Werkt | ❌ `undefined` (`TypeError`) |
-| `entry.show()` (zowel top-level als in `positiveButton`) | ✅ Opent entry | ✅ Opent entry | ❌ Functie bestaat, maar is no-op (navigeert niet) |
-
-### Afgeleide ontwerpbeperkingen (verplicht voor cross-platform compatibiliteit)
-
-1. **Gebruik nooit `ui()`** in gedeelde Android/iOS Action-scripts.
-2. **Gebruik op `dialog()` uitsluitend** `.title()`, `.text()`, `.positiveButton()` en `.show()`. Gebruik **nooit** `.negativeButton()`, `.neutralButton()`, `.view()` of `.autoDismiss()` zonder runtime feature-check (`typeof d.negativeButton === "function"`).
-3. **Gebruik native Action Arguments (`arg()`)** voor gebruikersinvoer én als annuleerbare bevestigingsstap vóór het script start.
-4. **Behandel `aanwezigheid.show()` als best-effort navigatie:** werkt op Windows Desktop & Android, maar opent de entry niet op iOS — toon daarom het berekende totaalbedrag en overzicht altijd eerst in de 1-knops `dialog()`, zodat een iOS-vrijwilliger alle bedragen ziet en de nieuwe `Aanwezigheid` handmatig kan openen voor de offline SEPA QR-code.
-5. **Pure ES5-logica blijft platformonafhankelijk:** alle functies in `functions/forummortsel/*.js` blijven identiek voor alle platformen.
+| `entry.show()` (top-level en in `positiveButton`) | ✅ Opent entry | ✅ Opent entry | ❌ No-op (navigeert niet) |
 
 ---
 
-## 7. Open beslissingen (vast te leggen na integratie van bestaande functies)
+## 7. 4-Toestellen Uitrol- & Verificatieplan
 
-1. **Exacte veldnamen & types** van alle 5 libraries (incl. naam en formaat van het bestaande Barcode/QR-veld en eventuele `Betaald`-indicator op `Aanwezigheden`).
-2. **Detectie van `eerste bezoek`:** Omdat een nieuwe bezoeker net vóór het starten van de wizard al aangemaakt is in `Leden`, moet geverifieerd worden hoe `eerste bezoek` betrouwbaar bepaald wordt (bv. `0` eerdere `Aanwezigheden` gekoppeld aan dit `Lid`).
-3. **Familielidmaatschap aanmaken in de wizard:** Wanneer iemand in de wizard kiest voor een nieuw *Familielidmaatschap*, hoe worden de overige gezinsleden gekoppeld (direct in de wizard, of initieel met het huidige `Lid` waarna gezinsleden op de `Lidmaatschap`-entry toegevoegd worden)?
-4. **Hernieuwen vs. aansluitend verlengen** in `Lidmaatschappen` (en gedrag bij wijziging van gezinssamenstelling).
-5. **Uitleenkost-timing & losse uitbreidingen:** Exacte regel uit de geïntegreerde `Uitleningen`-functies (vooraf vs. achteraf aanrekenen, en hoe aparte uitbreiding-entries behandeld worden).
-6. **Stap 4 (nieuwe spellen uitlenen):** Definitief beslissen of Stap 4 weggelaten wordt in v1 of als optionele vervolgstap/knop toegevoegd wordt.
+### Stap 1 — macOS (Code & Tests)
+- [ ] Merge/push branch `feat/aanwezigheid-wizard` naar GitHub `main` (zodat Memento de nieuwste `functions/**/*.js` kan binnenhalen via GitHub Repositories).
+- [ ] Bevestig dat `./test.sh` lokaal 100% groen is (inclusief `tests/memento-compat.test.js`).
 
----
+### Stap 2 — Windows PC (Memento Desktop & Cloud Sync)
+- [ ] **Werk GitHub-libraries bij** in Memento Desktop (refresh repositories `functions` en `functions/forummortsel`).
+- [ ] **Optioneel maar aanbevolen (`Lidmaatschappen` JS-velden externaliseren):** vervang de 5 inline expressies (`Type`, `Einde Calculation`, `Einde`, `Status`, `Status Kleur`) door de 1-lijn calls uit [`docs/forummortsel/lidmaatschappen.md`](lidmaatschappen.md) (met `Execute script in real time: Yes` op `Type`, `Status` en `Status Kleur` en `moment.min.js` aangevinkt). Controleer bij 2 bestaande lidmaatschappen (1 actief, 1 vervallen) dat `Type`, `Einde`, `Status` en `Status Kleur` identiek blijven.
+- [ ] **Configureer Action `Check-in` op `Leden`** volgens [Sectie 5](#5-memento-setup-guide-check-in-action-op-leden) (Arguments, 6 GitHub JS-libraries + `moment.min.js`, Library Access voor `Aanwezigheden`, `Lidmaatschappen`, `Uitleningen`, `Collectie`, en echte `rekening`-gegevens).
+- [ ] **Snelle desktop-test op een test-`Lid`:**
+  1. Start `Check-in` → klik **Annuleer** → controleer dat er géén `Aanwezigheid` is aangemaakt.
+  2. Start `Check-in` (`Automatisch`) → bevestig overzichtsdialoog → bevestig dat `aanwezigheid.show()` de nieuwe entry + SEPA QR opent.
+  3. Start `Check-in` opnieuw op dezelfde datum → bevestig melding *"is al ingecheckt op ..."* (geen duplicaat).
+  4. Verwijder de test-entries en **synchroniseer via Memento Cloud**.
 
-## 8. Acceptatiecriteria (voor implementerende agent)
+### Stap 3 — Android-telefoon (Volledige offline verificatie)
+- [ ] Synchroniseer Memento Cloud en ververs de GitHub JS-libraries op Android.
+- [ ] Controleer **Permissions → Library Access** op `Leden → Check-in` (`Aanwezigheden`, `Lidmaatschappen`, `Uitleningen`, `Collectie`).
+- [ ] **Schakel vliegtuigmodus in (100% offline)** en test op testdata:
+  1. **Nieuwe bezoeker (0 eerdere aanwezigheden):** `Automatisch` → `Eerste deelname` (`EUR 0,00`, geen QR).
+  2. **Override op 1e bezoek:** verwijder test-aanwezigheid, kies `Eénmalig` → `EUR 2,00`, `OK` opent direct de nieuwe `Aanwezigheid` met scanbare SEPA QR-code (test scannen met bank-app!).
+  3. **Actief jaarlid + 1 spel vooraf op `Teruggebracht = Ja` + 1 open spel:** `Alle uitleningen terug = false` → rekent enkel het vooraf teruggebrachte spel aan en toont herinnering voor het nog openstaande spel.
+  4. **Actief jaarlid + `Alle uitleningen terug = true`:** zet alle open spellen op `In = Datum` & `Teruggebracht = Ja`, berekent totaal en SEPA QR.
+  5. **Verlenging actief `Familie`-lidmaatschap:** kies `Nieuw jaarlid - familie` → maakt aansluitend nieuw `Lidmaatschap` aan vanaf 1e van maand *E + 1* met alle bestaande gezinsleden behouden, `Type = Familie` en `Lidgeld = 18`.
+  6. **Nieuw `Familie`-lidmaatschap (zonder actief lidmaatschap):** toont de herinnering om overige gezinsleden toe te voegen in `Lidmaatschappen`, en bij het koppelen van een 2e gezinslid springt `Type` automatisch van `Individueel` naar `Familie`.
+- [ ] Ruim alle test-entries op en synchroniseer.
 
-- [ ] Alle prerequisites uit Sectie 1 zijn afgerond (bestaande functies geïntegreerd, bugs gefixt, schema's gedocumenteerd, Android + iOS smoke test geverifieerd).
-- [ ] Alle domeinlogica (status op clubavonddatum, avondbijdrage, lidmaatschap-einddatum, uitleenberekening, kostentotaal, EPC069-12 SEPA QR-string) staat als **strict ES5 pure functions** onder `functions/forummortsel/*.js` zonder hardcoded tarieven of IBAN-gegevens.
-- [ ] Alle functies hebben volledige unit tests onder `tests/forummortsel/*.test.js` (incl. randgevallen, historische datumvastheid, null/empty inputs en deterministische `now`-waarden) en `./test.sh` slaagt inclusief `tests/memento-compat.test.js`.
-- [ ] Het dunne Memento Action-script (en configuratie-instructies voor Memento-permissies & JS-libraries) is gedocumenteerd en werkt 100% offline op zowel Android als iOS.
-- [ ] Annuleren in het native Action Arguments-formulier laat geen gedeeltelijke records achter; bevestigen voert alle vereiste inserts/updates correct uit, toont het kostenoverzicht via de iOS-veilige 1-knops `dialog()`, en opent op Android/Desktop direct de offline SEPA QR-code via `aanwezigheid.show()` (met gedocumenteerde 1-tik toegang tot de nieuwe `Aanwezigheid` op iOS).
+### Stap 4 — iPhone van vriend (1-pass verificatiechecklist, ~5 min)
+
+Voer deze korte checklist éénmaal uit na Memento Cloud-sync op iOS:
+
+1. **Sync & Permissies:** Synchroniseer Memento Cloud, ververs de GitHub JS-libraries (indien nodig), en controleer op `Leden` → Scripts → `Check-in` dat Library Access aan staat voor `Aanwezigheden`, `Lidmaatschappen`, `Uitleningen` en `Collectie`.
+2. **Vliegtuigmodus aan (offline test):**
+   - [ ] Open `Leden` → zoek een test-lid → tik op het `▶`-icoon op de rij.
+   - [ ] **Test Annuleer:** Tik **Annuleer** in het argumentenformulier → geen foutmelding, geen nieuwe `Aanwezigheid`.
+   - [ ] **Test Check-in (`Eénmalig` of `Nieuw jaarlid`):** Tik op `▶`, kies `Eénmalig`, tik **OK** → 1-knops overzichtsdialoog verschijnt zonder foutmelding met `EUR 2,00` en de iOS-instructie.
+   - [ ] **Test Offline SEPA QR:** Tik **OK** in het dialoog → open `Aanwezigheden` (nieuwste entry bovenaan) → controleer dat `Bijdrage`, `Totaal` (`2,00`) en de **SEPA QR Barcode** zichtbaar en scanbaar zijn.
+   - [ ] **Test Dubbele check-in:** Tik opnieuw op `▶` op hetzelfde test-lid voor dezelfde datum → dialoog meldt *"is al ingecheckt op ..."*, geen duplicaat aangemaakt.
+3. **Opruimen:** Verwijder de test-`Aanwezigheid` en zet vliegtuigmodus weer uit.

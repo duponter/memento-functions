@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { evalFieldExpression, loadFunctions, mockEntry } from "../helpers/sandbox.js";
+import { evalFieldExpression, loadFunctions, mockEntry, toJavaArray } from "../helpers/sandbox.js";
 
 const SCRIPTS = ["utils.js", "forummortsel/leden.js", "forummortsel/uitleningen.js"];
 const FIXED_NOW = new Date(2026, 5, 10, 20, 0, 0);
@@ -7,14 +7,6 @@ const CLUBAVOND = new Date(2026, 3, 17, 20, 0, 0);
 
 function makeLid(voornaam, naam, id = undefined) {
   return mockEntry({ Voornaam: voornaam, Naam: naam }, id);
-}
-
-function toJavaArray(items) {
-  const arrLike = { length: items.length };
-  for (let i = 0; i < items.length; i++) {
-    arrLike[i] = items[i];
-  }
-  return arrLike;
 }
 
 function makeLoan({ lid, title, uit, returned = null }) {
@@ -149,6 +141,98 @@ describe("functions/forummortsel/uitleningen.js", () => {
     });
   });
 
+  describe("filterOpenForLid", () => {
+    const jan = makeLid("Jan", "Peeters", "lid-1");
+    const janOtherId = makeLid("Jan", "Peeters", "lid-99");
+    const an = makeLid("An", "De Vries", "lid-2");
+
+    const openLoan = makeLoan({ lid: jan, title: "Catan", uit: new Date(2026, 1, 14) });
+    const openLoanSameDay = makeLoan({ lid: jan, title: "Azul", uit: new Date(2026, 3, 17) });
+    const returnedOnClubavond = makeLoan({
+      lid: jan,
+      title: "Wingspan",
+      uit: new Date(2026, 0, 10),
+      returned: new Date(2026, 3, 17),
+    });
+    const returnedLater = makeLoan({
+      lid: jan,
+      title: "Ticket to Ride",
+      uit: new Date(2026, 1, 14),
+      returned: new Date(2026, 4, 15),
+    });
+    const startedAfterClubavond = makeLoan({
+      lid: jan,
+      title: "Dune",
+      uit: new Date(2026, 4, 15),
+    });
+    const otherMemberLoan = makeLoan({ lid: an, title: "Carcassonne", uit: new Date(2026, 2, 13) });
+    const sameNameOtherIdLoan = makeLoan({ lid: janOtherId, title: "Mars", uit: new Date(2026, 2, 13) });
+    const whitespaceInLoan = makeLoan({ lid: jan, title: "Splendor", uit: new Date(2026, 1, 14), returned: "   " });
+    const malformedInLoan = makeLoan({
+      lid: jan,
+      title: "BrokenIn",
+      uit: new Date(2026, 1, 14),
+      returned: "not-a-date",
+    });
+    const missingUitLoan = makeLoan({ lid: jan, title: "NoUit", uit: null });
+    const brokenLoan = makeLoan({ lid: null, uit: null });
+
+    test("returns only unreturned loans borrowed on or before currentDate for the matching Lid", () => {
+      expect(
+        Uitleningen.filterOpenForLid(
+          [
+            null,
+            openLoan,
+            openLoanSameDay,
+            whitespaceInLoan,
+            missingUitLoan,
+            malformedInLoan,
+            returnedOnClubavond,
+            returnedLater,
+            startedAfterClubavond,
+            otherMemberLoan,
+            sameNameOtherIdLoan,
+            brokenLoan,
+          ],
+          jan,
+          CLUBAVOND
+        )
+      ).toEqual([openLoan, openLoanSameDay, whitespaceInLoan, missingUitLoan]);
+    });
+
+    test("does not filter future-started open loans when currentDate is null or invalid", () => {
+      expect(Uitleningen.filterOpenForLid([openLoan, startedAfterClubavond, returnedOnClubavond], jan, null)).toEqual([
+        openLoan,
+        startedAfterClubavond,
+      ]);
+      expect(
+        Uitleningen.filterOpenForLid([openLoan, startedAfterClubavond, returnedOnClubavond], jan, "not-a-date")
+      ).toEqual([openLoan, startedAfterClubavond]);
+    });
+
+    test("supports Rhino Java array-like Entry[] wrappers and empty lists", () => {
+      const rhinoOpen = makeRhinoLoan({ lid: jan, title: "Catan", uit: new Date(2026, 1, 14) });
+      const rhinoReturned = makeRhinoLoan({
+        lid: jan,
+        title: "Wingspan",
+        uit: new Date(2026, 0, 10),
+        returned: new Date(2026, 3, 17),
+      });
+      expect(Uitleningen.filterOpenForLid(toJavaArray([rhinoOpen, rhinoReturned]), jan, CLUBAVOND)).toEqual([
+        rhinoOpen,
+      ]);
+      expect(Uitleningen.filterOpenForLid([], jan, CLUBAVOND)).toEqual([]);
+      expect(Uitleningen.filterOpenForLid(toJavaArray([]), jan, CLUBAVOND)).toEqual([]);
+    });
+
+    test.each([
+      ["entries list is null", null, jan],
+      ["lid is null", [openLoan], null],
+    ])("returns empty list when %s", (_name, entries, lid) => {
+      expect(Uitleningen.filterOpenForLid(entries, lid, CLUBAVOND)).toEqual([]);
+    });
+  });
+
   describe("calculateBedrag", () => {
     const returned3Months = makeLoan({ uit: new Date(2026, 0, 10), returned: new Date(2026, 3, 17) });
     const returned1Month = makeLoan({ uit: new Date(2026, 2, 13), returned: new Date(2026, 3, 17) });
@@ -180,6 +264,30 @@ describe("functions/forummortsel/uitleningen.js", () => {
       ["rate is negative", [returned3Months], -1],
     ])("returns 0 when %s", (_name, entries, rate) => {
       expect(Uitleningen.calculateBedrag(entries, rate, CLUBAVOND)).toBe(0);
+    });
+  });
+
+  describe("formatSpelLines", () => {
+    test("formats numbered lines for returned, open, and missing-Uit loans", () => {
+      const loans = [
+        makeLoan({ title: "Wingspan", uit: new Date(2026, 0, 10), returned: new Date(2026, 3, 17) }),
+        makeLoan({ title: "Catan", uit: new Date(2026, 1, 14) }),
+        makeLoan({ title: "Azul", uit: null }),
+      ];
+
+      expect(Uitleningen.formatSpelLines(loans, CLUBAVOND)).toEqual([
+        "1) Wingspan, teruggebracht na 3 maand(en)",
+        "2) Catan, al uitgeleend voor 2 maand(en)",
+        "3) Azul, uitleendatum onbekend",
+      ]);
+    });
+
+    test.each([
+      ["empty JS array", []],
+      ["empty Rhino array", toJavaArray([])],
+      ["null", null],
+    ])("returns empty array for %s", (_name, entries) => {
+      expect(Uitleningen.formatSpelLines(entries, CLUBAVOND)).toEqual([]);
     });
   });
 
