@@ -541,15 +541,15 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
 
   describe("resolveHoedanigheid", () => {
     test.each([
-      ["Automatisch: active member -> Jaarlid", "Automatisch", true, false, "Jaarlid"],
-      ["Automatisch: first visit without membership -> Eerste deelname", "Automatisch", false, false, "Eerste deelname"],
-      ["Automatisch: returning visitor without membership -> Eénmalig", "Automatisch", false, true, "Eénmalig"],
-      ["empty string behaves like Automatisch", "", false, false, "Eerste deelname"],
-      ["null behaves like Automatisch", null, true, true, "Jaarlid"],
-      ["undefined behaves like Automatisch", undefined, false, true, "Eénmalig"],
-      ["non-string number behaves like Automatisch", 123, false, false, "Eerste deelname"],
-      ["Object.prototype key behaves like Automatisch", "toString", false, true, "Eénmalig"],
-      ["unrecognized value falls back to Automatisch", "Onbekend", false, true, "Eénmalig"],
+      ["Geen wijziging: active member -> Jaarlid", "Geen wijziging", true, false, "Jaarlid"],
+      ["Geen wijziging: first visit without membership -> Eerste deelname", "Geen wijziging", false, false, "Eerste deelname"],
+      ["Geen wijziging: returning visitor without membership -> Eénmalig", "Geen wijziging", false, true, "Eénmalig"],
+      ["empty string behaves like Geen wijziging", "", false, false, "Eerste deelname"],
+      ["null behaves like Geen wijziging", null, true, true, "Jaarlid"],
+      ["undefined behaves like Geen wijziging", undefined, false, true, "Eénmalig"],
+      ["non-string number behaves like Geen wijziging", 123, false, false, "Eerste deelname"],
+      ["Object.prototype key behaves like Geen wijziging", "toString", false, true, "Eénmalig"],
+      ["unrecognized value falls back to Geen wijziging", "Onbekend", false, true, "Eénmalig"],
       ["explicit override to Eerste deelname", "Eerste deelname", false, true, "Eerste deelname"],
       ["explicit override to Eénmalig", "Eénmalig", false, false, "Eénmalig"],
       ["explicit override to Jaarlid", "Jaarlid", false, true, "Jaarlid"],
@@ -569,7 +569,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
 
     test("plans a free first visit (Eerste deelname) when Lid has 0 prior Aanwezigheden and no active membership", () => {
       const plan = Aanwezigheden.planCheckIn(sofie, CLUBAVOND, {
-        hoedanigheid: "Automatisch",
+        hoedanigheid: "Geen wijziging",
         beschrijving: "  Nieuwe\r\nbezoeker  ",
         aanwezighedenEntries: [],
         lidmaatschappenEntries: [],
@@ -586,6 +586,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         datum: new Date(2026, 3, 17),
         lidNaam: "Sofie Janssens",
         hoedanigheid: "Eerste deelname",
+        hoedanigheidInfo: "Geen eerdere aanwezigheid geregistreerd → Eerste deelname",
         isOverride: false,
         hasActiveLidmaatschap: false,
         hasPriorVisit: false,
@@ -607,6 +608,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         summaryText: [
           "Datum: 17/04/2026",
           "Hoedanigheid: Eerste deelname",
+          "Geen eerdere aanwezigheid geregistreerd → Eerste deelname",
           "",
           "Avondbijdrage (Eerste deelname): EUR 0,00",
           "Totaal te betalen: EUR 0,00",
@@ -687,6 +689,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Eénmalig",
+          "Geen lidmaatschap gevonden → Eénmalig",
           "",
           "Avondbijdrage (Eénmalig): EUR 2,00",
           "Totaal te betalen: EUR 2,00",
@@ -694,6 +697,37 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
           "SEPA QR staat klaar op de nieuwe Aanwezigheid (open in Aanwezigheden op iOS).",
         ].join("\n")
       );
+    });
+
+    test("shows expired membership end month in summaryText for returning visitor with expired membership", () => {
+      const expiredMembership = makeLidmaatschap({
+        leden: [sofie],
+        start: new Date(2025, 2, 14), // ends Fri Feb 27 2026
+        lidgeld: 12,
+      });
+      const plan = Aanwezigheden.planCheckIn(sofie, CLUBAVOND, {
+        hoedanigheid: "Geen wijziging",
+        aanwezighedenEntries: [makeAanwezigheid({ lid: sofie, datum: new Date(2026, 1, 13) })],
+        lidmaatschappenEntries: [expiredMembership],
+        uitleningenEntries: [],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+
+      expect(plan.ok).toBe(true);
+      expect(plan.hoedanigheid).toBe("Eénmalig");
+      expect(plan.hoedanigheidInfo).toBe("Lidmaatschap vervallen (t.e.m. februari 2026) → Eénmalig");
+      expect(plan.summaryText).toContain("Lidmaatschap vervallen (t.e.m. februari 2026) → Eénmalig");
+
+      const manualOverride = Aanwezigheden.planCheckIn(sofie, CLUBAVOND, {
+        hoedanigheid: "Nieuw jaarlid",
+        aanwezighedenEntries: [makeAanwezigheid({ lid: sofie, datum: new Date(2026, 1, 13) })],
+        lidmaatschappenEntries: [expiredMembership],
+        uitleningenEntries: [],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+      expect(manualOverride.hoedanigheidInfo).toBe("Handmatig gekozen (lidmaatschap vervallen t.e.m. februari 2026)");
     });
 
     test("evaluates active Jaarlid historically on past clubavond date even when clock is after expiration", () => {
@@ -779,6 +813,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Jaarlid",
+          "Jaarlidmaatschap nog geldig t.e.m. november 2026 → Jaarlid",
           "",
           "Avondbijdrage (Jaarlid): EUR 0,00",
           "Uitleningen (1 teruggebracht): EUR 3,00",
@@ -820,6 +855,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Jaarlid",
+          "Jaarlidmaatschap nog geldig t.e.m. november 2026 → Jaarlid",
           "",
           "Avondbijdrage (Jaarlid): EUR 0,00",
           "Totaal te betalen: EUR 0,00",
@@ -857,6 +893,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Jaarlid",
+          "Jaarlidmaatschap nog geldig t.e.m. november 2026 → Jaarlid",
           "",
           "Avondbijdrage (Jaarlid): EUR 0,00",
           "Uitleningen (1 teruggebracht): EUR 0,00",
@@ -919,6 +956,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Jaarlid",
+          "Jaarlidmaatschap nog geldig t.e.m. november 2026 → Jaarlid",
           "",
           "Avondbijdrage (Jaarlid): EUR 0,00",
           "Uitleningen (2 teruggebracht): EUR 5,00",
@@ -968,6 +1006,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Nieuw jaarlid",
+          "Handmatig gekozen (geen eerdere aanwezigheid geregistreerd)",
           "",
           "Lidmaatschap (Individueel): EUR 12,00",
           "Geldig: 17/04/2026 t.e.m. 26/03/2027",
@@ -1013,6 +1052,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Nieuw jaarlid - familie",
+          "Handmatig gekozen (geen eerdere aanwezigheid geregistreerd)",
           "",
           "Lidmaatschap (Familie): EUR 18,00",
           "Geldig: 17/04/2026 t.e.m. 26/03/2027",
@@ -1055,6 +1095,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 23/10/2026",
           "Hoedanigheid: Nieuw jaarlid - familie",
+          "Handmatig gekozen (jaarlidmaatschap geldig t.e.m. november 2026)",
           "",
           "Verlenging lidmaatschap (Familie): EUR 18,00",
           "Geldig: 01/12/2026 t.e.m. 26/11/2027",
@@ -1097,6 +1138,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Eénmalig",
+          "Geen lidmaatschap gevonden → Eénmalig",
           "",
           "Avondbijdrage (Eénmalig): EUR 2,00",
           "Uitleningen (1 teruggebracht): EUR 2,00",
@@ -1266,6 +1308,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 10/06/2026",
           "Hoedanigheid: Eénmalig",
+          "Handmatig gekozen (geen eerdere aanwezigheid geregistreerd)",
           "",
           "Avondbijdrage (Eénmalig): EUR 2,00",
           "Totaal te betalen: EUR 2,00",
@@ -1473,7 +1516,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         lidEntry: jan,
         args: {
           Datum: CLUBAVOND,
-          Hoedanigheid: javaString("Automatisch"),
+          Hoedanigheid: javaString("Geen wijziging"),
           "Alle uitleningen terug": javaBoolean(false),
         },
         aanwezigheden: existingAanwezigheden,
@@ -1491,7 +1534,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       // Missing Library Access permissions surface a clear dialog instead of crashing
       const missingPermRun = runAction({
         lidEntry: jan,
-        args: { Datum: CLUBAVOND, Hoedanigheid: "Automatisch", "Alle uitleningen terug": false },
+        args: { Datum: CLUBAVOND, Hoedanigheid: "Geen wijziging", "Alle uitleningen terug": false },
         deniedLibs: ["Aanwezigheden", "Uitleningen"],
       });
 
@@ -1537,7 +1580,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         ...libs,
         lid: sofie,
         datum: CLUBAVOND,
-        hoedanigheid: "Automatisch",
+        hoedanigheid: "Geen wijziging",
         tarieven: DEFAULT_TARIEVEN,
         rekening: DEFAULT_REKENING,
       });

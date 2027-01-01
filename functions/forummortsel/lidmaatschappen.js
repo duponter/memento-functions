@@ -174,6 +174,44 @@ var Lidmaatschappen = (function () {
   }
 
   /**
+   * Finds the most recently expired Lidmaatschap entry for a Lid strictly before targetDate, or null.
+   *
+   * Execute script in real time: No
+   * @example Lidmaatschappen.findLatestExpiredForLid(libByName("Lidmaatschappen").entries(), lid, datum);
+   * @param {Array<object>|null} lidmaatschappenEntries
+   * @param {object|null} lid
+   * @param {Date|string|number|null} targetDate
+   * @returns {object|null}
+   */
+  function findLatestExpiredForLid(lidmaatschappenEntries, lid, targetDate) {
+    var targetKey = Utils.dayKey(targetDate);
+    if (!Utils.isArrayLike(lidmaatschappenEntries) || !lid || targetKey === null) {
+      return null;
+    }
+
+    var latest = null;
+    var latestEindeKey = -1;
+
+    for (var i = 0; i < lidmaatschappenEntries.length; i++) {
+      var entryObj = lidmaatschappenEntries[i];
+      if (!entryObj || !containsLid(Utils.linkedEntries(entryObj, "Lid/Leden"), lid)) {
+        continue;
+      }
+      var start = Utils.toDate(Utils.safeField(entryObj, "Start"));
+      if (!start) {
+        continue;
+      }
+      var eindeKey = Utils.dayKey(calculateEinde(start));
+      if (eindeKey < targetKey && eindeKey > latestEindeKey) {
+        latest = entryObj;
+        latestEindeKey = eindeKey;
+      }
+    }
+
+    return latest;
+  }
+
+  /**
    * Returns true if the Lid has an active Lidmaatschap on targetDate.
    *
    * Execute script in real time: No
@@ -284,6 +322,7 @@ var Lidmaatschappen = (function () {
     calculateStatus: calculateStatus,
     calculateStatusKleur: calculateStatusKleur,
     findActiveForLid: findActiveForLid,
+    findLatestExpiredForLid: findLatestExpiredForLid,
     isActiveForLid: isActiveForLid,
     buildRenewalPayload: buildRenewalPayload
   };

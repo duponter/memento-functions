@@ -28,13 +28,14 @@ Een snelle, foutbestendige **check-in wizard** voor clubavonden van Forum Mortse
   - **Geen `ui()`, `dialog().view()`, `.negativeButton()`, `.neutralButton()` of `.autoDismiss()`** — deze zijn `undefined` op iOS.
 - **3 compacte Action Arguments:**
   1. **`Datum`** (`Date`, standaard vandaag) — clubavonddatum (historisch datumvast).
-  2. **`Hoedanigheid`** (`Single-choice List`, standaard `Automatisch`):
-     - **`Automatisch` (standaardkeuze voor 95% van de check-ins):** laat de wizard zelf de juiste hoedanigheid bepalen op de gekozen `Datum`:
+  2. **`Hoedanigheid`** (`Single-choice List`, standaard `Geen wijziging`):
+     - **`Geen wijziging` (standaardkeuze voor 95% van de check-ins):** laat de wizard zelf de juiste hoedanigheid bepalen op de gekozen `Datum`:
        1. Actief `Lidmaatschap` op `Datum` → **`Jaarlid`** (EUR 0,00)
        2. Geen actief lidmaatschap en 0 eerdere `Aanwezigheden` vóór `Datum` → **`Eerste deelname`** (EUR 0,00)
        3. Geen actief lidmaatschap en wél eerdere `Aanwezigheden` → **`Eénmalig`** (EUR 2,00)
-     - `Automatisch` wordt **nooit** als waarde in `Aanwezigheden` opgeslagen; het wordt altijd vertaald naar een van de echte keuzes.
-     - Kies enkel een andere optie om een nieuw/verlengd lidmaatschap te registreren (`Nieuw jaarlid`, `Nieuw jaarlid - familie`) of om de automatische detectie bewust te overschrijven (`Eerste deelname`, `Eénmalig`, `Jaarlid`).
+     - `Geen wijziging` wordt **nooit** als waarde in `Aanwezigheden` opgeslagen; het wordt altijd vertaald naar een van de echte keuzes.
+     - *Overzichtsdialoog met toelichting:* omdat Memento's native Action Arguments statisch zijn (ze worden getoond vóór het script start), toont het overzichtsdialoog na check-in expliciet de gevonden reden onder `Hoedanigheid:` (bv. `Jaarlidmaatschap nog geldig t.e.m. november 2026 → Jaarlid`, `Geen eerdere aanwezigheid geregistreerd → Eerste deelname`, `Lidmaatschap vervallen (t.e.m. februari 2026) → Eénmalig` of `Geen lidmaatschap gevonden → Eénmalig`).
+     - Kies enkel een andere optie om een nieuw/verlengd lidmaatschap te registreren (`Nieuw jaarlid`, `Nieuw jaarlid - familie`) of om de status bewust te overschrijven (`Eerste deelname`, `Eénmalig`, `Jaarlid`).
   3. **`Alle uitleningen terug`** (`Boolean` / checkbox, standaard `false`) — zet in 1 tik alle openstaande uitleningen van dit `Lid` op teruggebracht (`In = Datum`, `Teruggebracht = "Ja"`).
      - *Platformbeperking:* Memento's native Action Arguments zijn statisch en kunnen niet dynamisch verborgen worden wanneer een `Lid` geen openstaande uitleningen heeft; indien er geen openstaande uitleningen zijn is de optie een veilige no-op.
      - *Instructie gedeeltelijke terugbrenging:* Brengt een jaarlid slechts een deel van de geleende spellen terug? Zet de individuele teruggebrachte spellen **eerst** op `Teruggebracht = Ja` in `Uitleningen` (via de bestaande lijst-trigger), en voer daarna `Check-in` uit met `Alle uitleningen terug` **uitgevinkt** — de wizard telt automatisch alle spellen mee die op de clubavonddatum teruggebracht zijn.
@@ -67,7 +68,7 @@ Alle business logic staat in strict ES5 pure functions (zonder bare Memento glob
   - `Leden.fullName(lid)` — veilige opmaak van `"Voornaam Naam"`.
 - **`functions/forummortsel/lidmaatschappen.js` (`Lidmaatschappen`):**
   - Geëxternaliseerde JS-velden: `determineType`, `calculateBedrag`, `calculateEinde`, `formatEinde`, `calculateStatus`, `calculateStatusKleur`.
-  - Wizard-logica: `findActiveForLid`, `isActiveForLid`, `buildRenewalPayload`.
+  - Wizard-logica: `findActiveForLid`, `findLatestExpiredForLid`, `isActiveForLid`, `buildRenewalPayload`.
 - **`functions/forummortsel/uitleningen.js` (`Uitleningen`):**
   - `filterForLid`, `filterOpenForLid`, `calculatePeriode`, `calculateBedrag`, `formatSpelLines`, `formatUitgeleendeSpellen`, `switchTeruggebracht`.
 - **`functions/forummortsel/aanwezigheden.js` (`Aanwezigheden`):**
@@ -119,7 +120,7 @@ function runCheckInWizard(lid, datum, hoedanigheid, alleUitleningenTerug) {
 | Argument Name | Type | Default | Opties / Opmerking |
 | --- | --- | --- | --- |
 | `Datum` | **Date** | *(Current date / Today)* | Clubavonddatum; standaard vandaag |
-| `Hoedanigheid` | **Single-choice List** | `Automatisch` | Waarden: `Automatisch`, `Eerste deelname`, `Eénmalig`, `Jaarlid`, `Nieuw jaarlid`, `Nieuw jaarlid - familie`. **`Automatisch`** kiest zelf `Jaarlid` (actief lidmaatschap), `Eerste deelname` (0 eerdere aanwezigheden) of `Eénmalig` (terugkerende bezoeker) en wordt nooit zelf opgeslagen. |
+| `Hoedanigheid` | **Single-choice List** | `Geen wijziging` | Waarden: `Geen wijziging`, `Eerste deelname`, `Eénmalig`, `Jaarlid`, `Nieuw jaarlid`, `Nieuw jaarlid - familie`. **`Geen wijziging`** behoudt de huidige status (`Jaarlid`, `Eerste deelname` of `Eénmalig`) en wordt nooit zelf opgeslagen. |
 | `Alle uitleningen terug` | **Boolean** *(Checkbox)* | `false` *(uitgevinkt)* | Zet alle openstaande uitleningen van dit lid op teruggebracht op `Datum`. Voor losse/gedeeltelijke terugbrengingen: vink eerst `Teruggebracht` aan in `Uitleningen` en laat dit uitgevinkt. |
 
 ### Stap C — Stel Permissies in op de Action (tab **Permissions**)
@@ -141,7 +142,7 @@ runCheckInWizard(entry(), arg("Datum"), arg("Hoedanigheid"), arg("Alle uitlening
 
 ### Vrijwilligersinstructie (kort, voor aan de kassa)
 
-1. **Standaard check-in:** Laat `Hoedanigheid` gewoon op **`Automatisch`** staan — de wizard herkent zelf of iemand een actief `Jaarlid`, `Eerste deelname` (gratis) of `Eénmalig` (EUR 2,00) is. Kies enkel handmatig een andere optie bij een nieuw/verlengd lidmaatschap (`Nieuw jaarlid` / `Nieuw jaarlid - familie`) of een bewuste uitzondering.
+1. **Standaard check-in:** Laat `Hoedanigheid` gewoon op **`Geen wijziging`** staan — de wizard herkent zelf of iemand een actief `Jaarlid`, `Eerste deelname` (gratis) of `Eénmalig` (EUR 2,00) is en toont de reden in het overzichtsdialoog. Kies enkel handmatig een andere optie bij een nieuw/verlengd lidmaatschap (`Nieuw jaarlid` / `Nieuw jaarlid - familie`) of een bewuste uitzondering.
 2. **Gedeeltelijke uitleningen terugbrengen:** Brengt een jaarlid bv. 1 van 2 geleende spellen terug? Open eerst **`Uitleningen`**, zet enkel dat spel op **`Teruggebracht = Ja`**, en start daarna de `Check-in` op het `Lid` met `Alle uitleningen terug` **uitgevinkt**.
 3. **Alle uitleningen terugbrengen:** Vink tijdens `Check-in` gewoon **`Alle uitleningen terug`** aan.
 4. **Nieuw familielidmaatschap:** Kies `Nieuw jaarlid - familie` tijdens `Check-in`, en voeg direct daarna in **`Lidmaatschappen`** de overige gezinsleden toe op het veld `Lid/Leden` (bij verlenging van een bestaand actief familielidmaatschap gebeurt dit al automatisch).
@@ -177,7 +178,7 @@ runCheckInWizard(entry(), arg("Datum"), arg("Hoedanigheid"), arg("Alle uitlening
 - [ ] **Configureer Shared Script + Action `Check-in` op `Leden`** volgens [Sectie 5](#5-memento-setup-guide-shared-script--check-in-action-op-leden) (Shared Script met 6 GitHub JS-libraries + `moment.min.js` + echte `rekening`-gegevens; Action met Arguments, Library Access voor `Aanwezigheden`, `Lidmaatschappen`, `Uitleningen`, `Collectie`, en de 1-lijn call `runCheckInWizard(...)`).
 - [ ] **Snelle desktop-test op een test-`Lid`:**
   1. Start `Check-in` → klik **Annuleer** → controleer dat er géén `Aanwezigheid` is aangemaakt.
-  2. Start `Check-in` (`Automatisch`) → bevestig overzichtsdialoog → bevestig dat `aanwezigheid.show()` de nieuwe entry + SEPA QR opent.
+  2. Start `Check-in` (`Geen wijziging`) → bevestig overzichtsdialoog → bevestig dat `aanwezigheid.show()` de nieuwe entry + SEPA QR opent.
   3. Start `Check-in` opnieuw op dezelfde datum → bevestig melding *"is al ingecheckt op ..."* (geen duplicaat).
   4. Verwijder de test-entries en **synchroniseer via Memento Cloud**.
 
@@ -185,7 +186,7 @@ runCheckInWizard(entry(), arg("Datum"), arg("Hoedanigheid"), arg("Alle uitlening
 - [ ] Synchroniseer Memento Cloud en ververs de GitHub JS-libraries op Android.
 - [ ] Controleer **Permissions → Library Access** op `Leden → Check-in` (`Aanwezigheden`, `Lidmaatschappen`, `Uitleningen`, `Collectie`).
 - [ ] **Schakel vliegtuigmodus in (100% offline)** en test op testdata:
-  1. **Nieuwe bezoeker (0 eerdere aanwezigheden):** `Automatisch` → `Eerste deelname` (`EUR 0,00`, geen QR).
+  1. **Nieuwe bezoeker (0 eerdere aanwezigheden):** `Geen wijziging` → `Eerste deelname` (`EUR 0,00`, geen QR).
   2. **Override op 1e bezoek:** verwijder test-aanwezigheid, kies `Eénmalig` → `EUR 2,00`, `OK` opent direct de nieuwe `Aanwezigheid` met scanbare SEPA QR-code (test scannen met bank-app!).
   3. **Actief jaarlid + 1 spel vooraf op `Teruggebracht = Ja` + 1 open spel:** `Alle uitleningen terug = false` → rekent enkel het vooraf teruggebrachte spel aan en toont herinnering voor het nog openstaande spel.
   4. **Actief jaarlid + `Alle uitleningen terug = true`:** zet alle open spellen op `In = Datum` & `Teruggebracht = Ja`, berekent totaal en SEPA QR.
