@@ -362,6 +362,7 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
       expect(Lidmaatschappen.findLatestExpiredForLid(null, jan, new Date(2026, 3, 17))).toBeNull();
       expect(Lidmaatschappen.findLatestExpiredForLid([expired2025], null, new Date(2026, 3, 17))).toBeNull();
       expect(Lidmaatschappen.findLatestExpiredForLid([expired2025], jan, null)).toBeNull();
+      expect(Lidmaatschappen.findLatestExpiredForLid([expired2025], jan, "not-a-date")).toBeNull();
     });
   });
 

@@ -55,14 +55,16 @@ Een snelle, foutbestendige **check-in wizard** voor clubavonden van Forum Mortse
 | **Verlengen vs. nieuw `Lidmaatschap`** | Bij `Nieuw jaarlid` of `Nieuw jaarlid - familie` wordt een nieuwe entry in `Lidmaatschappen` aangemaakt met `Start` + `Lidgeld` en gekoppelde `Lid/Leden`. Is er al een actief (of toekomstig) lidmaatschap dat eindigt in maand *E* (`>= clubavondDatum`), dan start de nieuwe periode aansluitend op de **1e van maand *E + 1*** (+1 jaar aansluitend op de huidige einddatum, met behoud van `Lidgeld`-historiek). |
 | **`Familie`-lidmaatschap & gezinsleden** | Memento Action Arguments ondersteunen geen `Link to entry`-picker. Bij een **verlenging** van een actief familielidmaatschap neemt de wizard automatisch alle bestaande `Lid/Leden` over. Bij een **nieuw** familielidmaatschap koppelt de wizard het ingecheckte `Lid` en toont het overzichtsdialoog een expliciete herinnering om de overige gezinsleden direct daarna toe te voegen in `Lidmaatschappen`. |
 | **Teruggebrachte spellen (`Uitleningen`)** | Terugbrengen en afrekenen van uitleningen gebeurt **onvoorwaardelijk** (ongeacht `Hoedanigheid`); enkel het maken van *nieuwe* uitleningen vereist een actief lidmaatschap. Individuele/gedeeltelijke terugbrengingen gebeuren vóór check-in via de bestaande `Teruggebracht`-trigger in `Uitleningen`; voor "alles terug" zet het `Alle uitleningen terug`-vinkje alle open uitleningen op `In = Datum` en `Teruggebracht = "Ja"`. |
-| **Uitgesteld naar v2** | Fase 2 (`Instellingen`-library) en Stap 4 (nieuwe spellen uitlenen vanuit de wizard) zijn bewust uitgesteld; tarieven & rekening blijven in v1 inline in het Action-script en nieuwe uitleningen blijven via Memento's native picker in `Uitleningen`. |
+| **Uitgesteld naar v2** | Fase 2 (`Instellingen`-library) en Stap 4 (nieuwe spellen uitlenen vanuit de wizard) zijn bewust uitgesteld; tarieven & rekening blijven in v1 inline in het Shared Script en nieuwe uitleningen blijven via Memento's native picker in `Uitleningen`. |
 
 ---
 
 ## 4. Pure ES5 Functies in deze Repo
 
-Alle business logic staat in strict ES5 pure functions (zonder bare Memento globals, zonder hardcoded tarieven of IBAN):
+Alle business logic staat in strict ES5 pure functions (zonder bare Memento globals, zonder side effects, zonder hardcoded tarieven of IBAN):
 
+- **`functions/utils.js` (`Utils`):**
+  - Generieke helpers, o.a. `Utils.toMementoDateMs` (lokale middag epoch-ms voor Memento Date-velden) en `Utils.findMissingLibraries` (controle op lees-/schrijftoegang).
 - **`functions/forummortsel/leden.js` (`Leden`):**
   - `Leden.isSame(lidA, lidB)` — identiteitsvergelijking op `id` of genormaliseerde `Voornaam` + `Naam`.
   - `Leden.fullName(lid)` — veilige opmaak van `"Voornaam Naam"`.
@@ -73,13 +75,13 @@ Alle business logic staat in strict ES5 pure functions (zonder bare Memento glob
   - `filterForLid`, `filterOpenForLid`, `calculatePeriode`, `calculateBedrag`, `formatSpelLines`, `formatUitgeleendeSpellen`, `switchTeruggebracht`.
 - **`functions/forummortsel/aanwezigheden.js` (`Aanwezigheden`):**
   - `bijdrageForHoedanigheid`, `normalizeUitleningenBedrag`, `createBetalingQR`, `calculateReadOnlyFields`.
-  - Wizard-logica: `findForLidOnDate`, `hasPriorAanwezigheid`, `resolveHoedanigheid`, `planCheckIn`, `executeCheckIn`.
+  - Wizard-logica: `findForLidOnDate`, `hasPriorAanwezigheid`, `resolveHoedanigheid`, `planCheckIn`.
 
 ---
 
 ## 5. Memento Setup Guide (`Shared Script` + `Check-in` Action op `Leden`)
 
-> **Belangrijk (Memento-beperking):** In Memento kun je externe **JavaScript Libraries (GitHub Repositories & `moment.min.js`)** enkel toevoegen op een **Shared Script** — niet rechtstreeks op een Action. Daarom plaatsen we een korte `runCheckInWizard(...)`-functie in een **Shared Script** op `Leden`, en roept de Action `Check-in` die functie met **1 lijn** aan. Alle echte wizard-logica (incl. Memento-veilige datumconversie naar epoch-ms) leeft in `Aanwezigheden.executeCheckIn` in GitHub.
+> **Belangrijk (Memento-beperking & pure functions):** In Memento kun je externe **JavaScript Libraries (GitHub Repositories & `moment.min.js`)** enkel toevoegen op een **Shared Script** — niet rechtstreeks op een Action. Alle pure business logic blijft in GitHub (`Aanwezigheden.planCheckIn`, `Utils.toMementoDateMs`, `Utils.findMissingLibraries`); alle Memento-schrijfacties en dialogen (`libByName`, `entry.set`, `lib.create`, `entry.link`, `dialog`) staan in het kopieerbare **Shared Script** hieronder (`showWizardDialog` + `runCheckInWizard`), dat door de Action `Check-in` met **1 lijn** wordt aangeroepen.
 
 ### Stap A — Maak een Shared Script aan op `Leden` & koppel GitHub-libraries
 
@@ -88,24 +90,99 @@ Alle business logic staat in strict ES5 pure functions (zonder bare Memento glob
    - Repository **`https://github.com/duponter/memento-functions/functions`**: selecteer **`utils.js`** en **`sepa-qr.js`**.
    - Repository **`https://github.com/duponter/memento-functions/functions/forummortsel`**: selecteer **`leden.js`**, **`lidmaatschappen.js`**, **`uitleningen.js`** en **`aanwezigheden.js`**.
    - **`moment.min.js`:** **aanvinken** (gebruikt door `Lidmaatschappen.formatEinde`).
-3. Plak onderstaande wrapper-functie in het **Shared Script** en vervang `<Naam rekeninghouder>` en `<BE IBAN>` door de echte clubgegevens (committeer deze nooit in de publieke GitHub-repo):
+3. Plak onderstaande Action-helpers in het **Shared Script** en vervang `<Naam rekeninghouder>` en `<BE IBAN>` door de echte clubgegevens (committeer deze nooit in de publieke GitHub-repo):
 
 ```js
+function showWizardDialog(title, text, onOk) {
+  var dlg = dialog();
+  if (!dlg) {
+    return;
+  }
+  dlg
+    .title(title == null ? "" : String(title))
+    .text(text == null ? "" : String(text))
+    .positiveButton("OK", typeof onOk === "function" ? onOk : function () {})
+    .show();
+}
+
 function runCheckInWizard(lid, datum, hoedanigheid, alleUitleningenTerug) {
   var tarieven = { nieuw: 0, jaarlid: 0, bezoeker: 2, individueel: 12, familie: 18, uitlening: 1 };
   var rekening = { houder: "<Naam rekeninghouder>", iban: "<BE IBAN>", bic: "" };
 
-  return Aanwezigheden.executeCheckIn({
-    lid: lid,
-    datum: datum,
+  var aanwezighedenLib = libByName("Aanwezigheden");
+  var lidmaatschappenLib = libByName("Lidmaatschappen");
+  var uitleningenLib = libByName("Uitleningen");
+
+  var missingLibs = Utils.findMissingLibraries([
+    { name: "Aanwezigheden", lib: aanwezighedenLib, write: true },
+    { name: "Lidmaatschappen", lib: lidmaatschappenLib, write: true },
+    { name: "Uitleningen", lib: uitleningenLib, write: false }
+  ]);
+  if (missingLibs.length > 0) {
+    showWizardDialog(
+      "Check-in mislukt",
+      "Geen toegang tot library: " +
+        missingLibs.join(", ") +
+        ". Controleer Permissions -> Library Access op dit toestel."
+    );
+    return;
+  }
+
+  var plan = Aanwezigheden.planCheckIn(lid, datum, {
     hoedanigheid: hoedanigheid,
     alleUitleningenTerug: alleUitleningenTerug,
-    aanwezighedenLib: libByName("Aanwezigheden"),
-    lidmaatschappenLib: libByName("Lidmaatschappen"),
-    uitleningenLib: libByName("Uitleningen"),
-    dialog: dialog,
+    aanwezighedenEntries: aanwezighedenLib.entries(),
+    lidmaatschappenEntries: lidmaatschappenLib.entries(),
+    uitleningenEntries: uitleningenLib.entries(),
     tarieven: tarieven,
     rekening: rekening
+  });
+
+  if (!plan.ok) {
+    showWizardDialog("Check-in overgeslagen", plan.error, function () {
+      if (plan.existingEntry && typeof plan.existingEntry.show === "function") {
+        plan.existingEntry.show();
+      }
+    });
+    return;
+  }
+
+  var datumMs = Utils.toMementoDateMs(plan.datum);
+  for (var i = 0; i < plan.uitleningenToReturn.length; i++) {
+    plan.uitleningenToReturn[i].set("In", datumMs);
+    plan.uitleningenToReturn[i].set("Teruggebracht", "Ja");
+  }
+
+  if (plan.lidmaatschap) {
+    var nieuwLidmaatschap = lidmaatschappenLib.create({
+      "Start": Utils.toMementoDateMs(plan.lidmaatschap.start),
+      "Lidgeld": plan.lidmaatschap.lidgeld
+    });
+    if (nieuwLidmaatschap && typeof nieuwLidmaatschap.link === "function") {
+      for (var j = 0; j < plan.lidmaatschap.leden.length; j++) {
+        nieuwLidmaatschap.link("Lid/Leden", plan.lidmaatschap.leden[j]);
+      }
+    }
+  }
+
+  var aanwezigheid = aanwezighedenLib.create({
+    "Datum": datumMs,
+    "Beschrijving": plan.aanwezigheid.beschrijving,
+    "Hoedanigheid": plan.aanwezigheid.hoedanigheid,
+    "Bijdrage": plan.aanwezigheid.bijdrage,
+    "Uitleningen": plan.aanwezigheid.uitleningen,
+    "Totaal": plan.aanwezigheid.totaal,
+    "Betaling": plan.aanwezigheid.betaling,
+    "Uitgeleende spellen": plan.aanwezigheid.uitgeleendeSpellen
+  });
+  if (aanwezigheid && typeof aanwezigheid.link === "function") {
+    aanwezigheid.link("Lid", lid);
+  }
+
+  showWizardDialog(plan.summaryTitle, plan.summaryText, function () {
+    if (aanwezigheid && typeof aanwezigheid.show === "function") {
+      aanwezigheid.show();
+    }
   });
 }
 ```
@@ -169,7 +246,7 @@ runCheckInWizard(entry(), arg("Datum"), arg("Hoedanigheid"), arg("Alle uitlening
 ## 7. 4-Toestellen Uitrol- & Verificatieplan
 
 ### Stap 1 — macOS (Code & Tests)
-- [ ] Merge/push branch `feat/aanwezigheid-wizard` naar GitHub `main` (zodat Memento de nieuwste `functions/**/*.js` kan binnenhalen via GitHub Repositories).
+- [ ] Merge/push de laatste wijzigingen naar GitHub `main` (zodat Memento de nieuwste `functions/**/*.js` kan binnenhalen via GitHub Repositories).
 - [ ] Bevestig dat `./test.sh` lokaal 100% groen is (inclusief `tests/memento-compat.test.js`).
 
 ### Stap 2 — Windows PC (Memento Desktop & Cloud Sync)

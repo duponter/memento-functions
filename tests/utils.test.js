@@ -352,66 +352,6 @@ describe("functions/utils.js", () => {
     });
   });
 
-  describe("showDialog", () => {
-    function makeDialogFactory() {
-      const shown = [];
-      const factory = function () {
-        const state = { title: null, text: null, buttonLabel: null, callback: null, shown: false };
-        const api = {
-          title(t) {
-            state.title = t;
-            return api;
-          },
-          text(t) {
-            state.text = t;
-            return api;
-          },
-          positiveButton(label, cb) {
-            state.buttonLabel = label;
-            state.callback = cb;
-            return api;
-          },
-          show() {
-            state.shown = true;
-            shown.push(state);
-          },
-        };
-        return api;
-      };
-      return { factory, shown };
-    }
-
-    test("shows an iOS-safe single-button dialog with default 'OK' label and invokes callback", () => {
-      const { factory, shown } = makeDialogFactory();
-      let clicked = 0;
-
-      expect(Utils.showDialog(factory, "Titel", "Bericht", () => { clicked += 1; })).toBe(true);
-      expect(shown).toHaveLength(1);
-      expect(shown[0].title).toBe("Titel");
-      expect(shown[0].text).toBe("Bericht");
-      expect(shown[0].buttonLabel).toBe("OK");
-      expect(shown[0].shown).toBe(true);
-      shown[0].callback();
-      expect(clicked).toBe(1);
-    });
-
-    test("supports custom buttonLabel, nullish title/text, and missing callback", () => {
-      const { factory, shown } = makeDialogFactory();
-
-      expect(Utils.showDialog(factory, null, undefined, null, javaString(" Sluiten "))).toBe(true);
-      expect(shown[0].title).toBe("");
-      expect(shown[0].text).toBe("");
-      expect(shown[0].buttonLabel).toBe("Sluiten");
-      expect(() => shown[0].callback()).not.toThrow();
-    });
-
-    test("returns false without throwing when dialog factory is missing or not a function", () => {
-      expect(Utils.showDialog(null, "Title", "Text")).toBe(false);
-      expect(Utils.showDialog(undefined, "Title", "Text")).toBe(false);
-      expect(Utils.showDialog({}, "Title", "Text")).toBe(false);
-    });
-  });
-
   describe("findMissingLibraries", () => {
     const readOnlyLib = { entries: () => [] };
     const readWriteLib = { entries: () => [], create: () => ({}) };
@@ -421,6 +361,7 @@ describe("functions/utils.js", () => {
         Utils.findMissingLibraries([
           { name: "Aanwezigheden", lib: readWriteLib, write: true },
           { name: "Uitleningen", lib: readOnlyLib, write: false },
+          { name: "LeesOnly", lib: readOnlyLib, write: javaBoolean(false) },
           { name: "Collectie", lib: readOnlyLib },
         ])
       ).toEqual([]);
@@ -431,10 +372,11 @@ describe("functions/utils.js", () => {
         Utils.findMissingLibraries([
           { name: "Aanwezigheden", lib: null, write: true },
           { name: "Lidmaatschappen", lib: readOnlyLib, write: javaBoolean(true) },
+          { name: "GeenEntries", lib: { create: () => ({}) }, write: true },
           { name: "Uitleningen", lib: {} },
           { name: javaString("Collectie"), lib: readWriteLib, write: false },
         ])
-      ).toEqual(["Aanwezigheden", "Lidmaatschappen", "Uitleningen"]);
+      ).toEqual(["Aanwezigheden", "Lidmaatschappen", "GeenEntries", "Uitleningen"]);
     });
 
     test("handles null, non-array, Rhino array-like, and malformed requirement entries defensively", () => {

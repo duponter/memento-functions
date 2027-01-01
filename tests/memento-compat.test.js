@@ -185,6 +185,10 @@ const DISALLOWED_PATTERNS = [
     label: "direct Memento runtime global (keep library functions pure)",
     regex: /(?:^|[^\w$.])(?:field|entry|entryDefault|buildDefaultEntry|lib|libByName|libById|http|file|message|sql|dialog|ui|notification|cancel|exit|arg|log|result)\s*\(/,
   },
+  {
+    label: "Memento side-effect or UI method (keep library functions pure; put Action/Trigger helpers in docs)",
+    regex: /(?:(?<!Object)\.create|\.(?:set|link|unlink|trash|untrash|show|positiveButton|negativeButton|neutralButton|autoDismiss))\s*\(/,
+  },
 ];
 
 const IBAN_LITERAL_REGEX = /\b[A-Z]{2}\d{2}(?:\s?[A-Z0-9]{4}){2,7}\b/;
@@ -387,6 +391,12 @@ describe("Memento ES5 compatibility guardrails", () => {
       "function f([a]) { return a; }",
       "var p = 2 ** 3;",
       'var iban = "BE68 5390 0754 7034";',
+      'entryObj.set("In", 123);',
+      'libObj.create({ Datum: 123 });',
+      'entryObj.link("Lid", lid);',
+      "entryObj.show();",
+      'dlg.positiveButton("OK", fn);',
+      'dlg.negativeButton("Cancel", fn);',
     ];
 
     for (const sample of disallowedSamples) {
@@ -396,9 +406,10 @@ describe("Memento ES5 compatibility guardrails", () => {
     const validEs5 = `
       var Sample = {
         run: function (linkedEntry, items) {
+          var map = Object.create(null);
           var url = "https://example.com/field(x)";
           var re = /foo\\/bar/i;
-          if (linkedEntry) {
+          if (linkedEntry && map) {
             while (items.length > 0) {
               return linkedEntry.field("Name") + url + re.test("foo/bar");
             }

@@ -325,32 +325,6 @@ var Utils = (function () {
   }
 
   /**
-   * Shows a cross-platform (iOS-safe) single-button Memento dialog using an explicitly passed dialog factory.
-   *
-   * Execute script in real time: No
-   * @example Utils.showDialog(dialog, "Done", "Saved.", function () {});
-   * @param {function|null} createDialog
-   * @param {string|null} title
-   * @param {string|null} text
-   * @param {function|null} [onOk]
-   * @param {string|null} [buttonLabel]
-   * @returns {boolean}
-   */
-  function showDialog(createDialog, title, text, onOk, buttonLabel) {
-    if (typeof createDialog !== "function") {
-      return false;
-    }
-    var label = cleanLine(buttonLabel) || "OK";
-    var callback = typeof onOk === "function" ? onOk : function () {};
-    createDialog()
-      .title(title == null ? "" : String(title))
-      .text(text == null ? "" : String(text))
-      .positiveButton(label, callback)
-      .show();
-    return true;
-  }
-
-  /**
    * Validates required Memento library handles (e.g. from libByName) and returns the names
    * of any missing or inaccessible libraries.
    *
@@ -403,7 +377,6 @@ var Utils = (function () {
     toDate: toDate,
     toMementoDateMs: toMementoDateMs,
     dayKey: dayKey,
-    showDialog: showDialog,
     findMissingLibraries: findMissingLibraries
   };
 })();
