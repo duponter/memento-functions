@@ -22,6 +22,48 @@ var Aanwezigheden = (function () {
     return n < 10 ? "0" + n : String(n);
   }
 
+  function toMementoDateMs(date) {
+    var d = Utils.toDate(date);
+    if (!d) {
+      return null;
+    }
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0).getTime();
+  }
+
+  function showDialog(createDialog, title, text, onOk) {
+    if (typeof createDialog !== "function") {
+      return;
+    }
+    createDialog()
+      .title(title)
+      .text(text)
+      .positiveButton("OK", onOk || function () {})
+      .show();
+  }
+
+  function findMissingLibraries(ctx) {
+    var checks = [
+      ["Aanwezigheden", ctx.aanwezighedenLib, true],
+      ["Lidmaatschappen", ctx.lidmaatschappenLib, true],
+      ["Uitleningen", ctx.uitleningenLib, false]
+    ];
+    var missing = [];
+    for (var i = 0; i < checks.length; i++) {
+      var name = checks[i][0];
+      var libObj = checks[i][1];
+      var needsCreate = checks[i][2];
+      var valid =
+        libObj &&
+        typeof libObj === "object" &&
+        typeof libObj.entries === "function" &&
+        (!needsCreate || typeof libObj.create === "function");
+      if (!valid) {
+        missing.push(name);
+      }
+    }
+    return missing;
+  }
+
   function formatDateDMY(date) {
     return pad2(date.getDate()) + "/" + pad2(date.getMonth() + 1) + "/" + date.getFullYear();
   }
@@ -454,6 +496,108 @@ var Aanwezigheden = (function () {
     };
   }
 
+  /**
+   * Executes the cross-platform Check-in Wizard using explicitly passed Memento handles:
+   * plans the check-in, marks returned loans, creates optional Lidmaatschap and Aanwezigheid
+   * using Memento-safe epoch-millisecond timestamps for Date fields, links entries, and
+   * shows the iOS-safe summary dialog.
+   *
+   * Execute script in real time: Yes
+   * @example Aanwezigheden.executeCheckIn({ lid: entry(), datum: arg("Datum"), hoedanigheid: arg("Hoedanigheid"), alleUitleningenTerug: arg("Alle uitleningen terug"), aanwezighedenLib: libByName("Aanwezigheden"), lidmaatschappenLib: libByName("Lidmaatschappen"), uitleningenLib: libByName("Uitleningen"), dialog: dialog, tarieven: tarieven, rekening: rekening });
+   * @param {{ lid?: object, datum?: Date|string|number|null, hoedanigheid?: string, alleUitleningenTerug?: boolean, beschrijving?: string, aanwezighedenLib?: object, lidmaatschappenLib?: object, uitleningenLib?: object, dialog?: function, tarieven?: object, rekening?: object, referenceDate?: Date|string|number }|null} context
+   * @returns {{ ok: boolean, error: string, plan: object|null, createdLidmaatschap: object|null, createdAanwezigheid: object|null }}
+   */
+  function executeCheckIn(context) {
+    var ctx = context && typeof context === "object" ? context : {};
+    var missingLibs = findMissingLibraries(ctx);
+    if (missingLibs.length > 0) {
+      var accessError =
+        "Geen toegang tot library: " +
+        missingLibs.join(", ") +
+        ". Controleer Permissions -> Library Access op dit toestel.";
+      showDialog(ctx.dialog, "Check-in mislukt", accessError);
+      return {
+        ok: false,
+        error: accessError,
+        plan: null,
+        createdLidmaatschap: null,
+        createdAanwezigheid: null
+      };
+    }
+
+    var plan = planCheckIn(ctx.lid, ctx.datum, {
+      hoedanigheid: ctx.hoedanigheid,
+      alleUitleningenTerug: ctx.alleUitleningenTerug,
+      beschrijving: ctx.beschrijving,
+      aanwezighedenEntries: ctx.aanwezighedenLib.entries(),
+      lidmaatschappenEntries: ctx.lidmaatschappenLib.entries(),
+      uitleningenEntries: ctx.uitleningenLib.entries(),
+      tarieven: ctx.tarieven,
+      rekening: ctx.rekening,
+      referenceDate: ctx.referenceDate
+    });
+
+    if (!plan.ok) {
+      var onSkipOk = function () {
+        if (plan.existingEntry && typeof plan.existingEntry.show === "function") {
+          plan.existingEntry.show();
+        }
+      };
+      showDialog(ctx.dialog, "Check-in overgeslagen", plan.error, onSkipOk);
+      return {
+        ok: false,
+        error: plan.error,
+        plan: plan,
+        createdLidmaatschap: null,
+        createdAanwezigheid: null
+      };
+    }
+
+    var datumMs = toMementoDateMs(plan.datum);
+    for (var i = 0; i < plan.uitleningenToReturn.length; i++) {
+      plan.uitleningenToReturn[i].set("In", datumMs);
+      plan.uitleningenToReturn[i].set("Teruggebracht", "Ja");
+    }
+
+    var createdLidmaatschap = null;
+    if (plan.lidmaatschap) {
+      createdLidmaatschap = ctx.lidmaatschappenLib.create({
+        "Start": toMementoDateMs(plan.lidmaatschap.start),
+        "Lidgeld": plan.lidmaatschap.lidgeld
+      });
+      for (var j = 0; j < plan.lidmaatschap.leden.length; j++) {
+        createdLidmaatschap.link("Lid/Leden", plan.lidmaatschap.leden[j]);
+      }
+    }
+
+    var createdAanwezigheid = ctx.aanwezighedenLib.create({
+      "Datum": toMementoDateMs(plan.aanwezigheid.datum),
+      "Beschrijving": plan.aanwezigheid.beschrijving,
+      "Hoedanigheid": plan.aanwezigheid.hoedanigheid,
+      "Bijdrage": plan.aanwezigheid.bijdrage,
+      "Uitleningen": plan.aanwezigheid.uitleningen,
+      "Totaal": plan.aanwezigheid.totaal,
+      "Betaling": plan.aanwezigheid.betaling,
+      "Uitgeleende spellen": plan.aanwezigheid.uitgeleendeSpellen
+    });
+    createdAanwezigheid.link("Lid", ctx.lid);
+
+    var onDoneOk = function () {
+      if (createdAanwezigheid && typeof createdAanwezigheid.show === "function") {
+        createdAanwezigheid.show();
+      }
+    };
+    showDialog(ctx.dialog, plan.summaryTitle, plan.summaryText, onDoneOk);
+
+    return {
+      ok: true,
+      error: "",
+      plan: plan,
+      createdLidmaatschap: createdLidmaatschap,
+      createdAanwezigheid: createdAanwezigheid
+    };
+  }
+
   return {
     bijdrageForHoedanigheid: bijdrageForHoedanigheid,
     normalizeUitleningenBedrag: normalizeUitleningenBedrag,
@@ -462,6 +606,7 @@ var Aanwezigheden = (function () {
     findForLidOnDate: findForLidOnDate,
     hasPriorAanwezigheid: hasPriorAanwezigheid,
     resolveHoedanigheid: resolveHoedanigheid,
-    planCheckIn: planCheckIn
+    planCheckIn: planCheckIn,
+    executeCheckIn: executeCheckIn
   };
 })();

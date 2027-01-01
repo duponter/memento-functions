@@ -7,6 +7,7 @@ import {
   createMementoContext,
   evalFieldExpression,
   javaBoolean,
+  javaDate,
   javaString,
   loadFunctions,
   mockEntry,
@@ -1274,17 +1275,38 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       );
     });
 
-    test("documented Action script in docs/forummortsel/aanwezigheid-wizard.md runs cleanly in an iOS-strict sandbox", () => {
+    test("documented Shared Script + 1-line Action in docs/forummortsel/aanwezigheid-wizard.md run cleanly in an iOS-strict sandbox", () => {
       const docPath = resolve(REPO_ROOT, "docs/forummortsel/aanwezigheid-wizard.md");
       const doc = readFileSync(docPath, "utf8");
-      const match = doc.match(/```js\n([\s\S]*?)\n```/);
-      expect(match, "expected fenced js Action script block in aanwezigheid-wizard.md").not.toBeNull();
-      const actionScript = match[1]
+      const blocks = [...doc.matchAll(/```js\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+      expect(blocks.length, "expected Shared Script and 1-line Action js blocks in aanwezigheid-wizard.md").toBe(2);
+      const sharedScript = blocks[0]
         .replace("<Naam rekeninghouder>", DEFAULT_REKENING.houder)
         .replace("<BE IBAN>", DEFAULT_REKENING.iban);
+      const actionScript = blocks[1];
 
-      function makeMutableEntry(initialFields = {}, id = undefined) {
+      const DATE_FIELDS = new Set(["Datum", "Start", "In"]);
+
+      function assertMementoDateWrite(name, value) {
+        if (!DATE_FIELDS.has(name) || value === null) {
+          return;
+        }
+        // Mirror Memento Desktop/Rhino: Date fields in create()/set() require epoch ms numbers,
+        // NOT raw JS Date objects (which fail with DateTimeParseException on toString()).
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+          throw new Error(
+            `Cannot set value '${String(value)}' for field ${name}: expected finite epoch ms timestamp`
+          );
+        }
+      }
+
+      function makeMutableEntry(initialFields = {}, id = undefined, validateDates = false) {
         const store = { ...initialFields };
+        if (validateDates) {
+          for (const [k, v] of Object.entries(store)) {
+            assertMementoDateWrite(k, v);
+          }
+        }
         const links = {};
         const setOrder = [];
         let shown = 0;
@@ -1294,6 +1316,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
             return Object.prototype.hasOwnProperty.call(store, name) ? store[name] : null;
           },
           set(name, value) {
+            assertMementoDateWrite(name, value);
             setOrder.push(name);
             store[name] = value;
           },
@@ -1312,7 +1335,14 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         return entryObj;
       }
 
-      function runAction({ lidEntry, args, aanwezigheden = [], lidmaatschappen = [], uitleningen = [] }) {
+      function runAction({
+        lidEntry,
+        args,
+        aanwezigheden = [],
+        lidmaatschappen = [],
+        uitleningen = [],
+        deniedLibs = [],
+      }) {
         const createdAanwezigheden = [];
         const createdLidmaatschappen = [];
         const dialogs = [];
@@ -1321,11 +1351,14 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         ctx.entry = () => lidEntry;
         ctx.arg = (name) => (Object.prototype.hasOwnProperty.call(args, name) ? args[name] : null);
         ctx.libByName = (libName) => {
+          if (deniedLibs.includes(libName)) {
+            return null;
+          }
           if (libName === "Aanwezigheden") {
             return {
               entries: () => toJavaArray(aanwezigheden),
               create: (fields) => {
-                const created = makeMutableEntry(fields, `a-new-${createdAanwezigheden.length}`);
+                const created = makeMutableEntry(fields, `a-new-${createdAanwezigheden.length}`, true);
                 createdAanwezigheden.push(created);
                 aanwezigheden.push(created);
                 return created;
@@ -1336,7 +1369,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
             return {
               entries: () => toJavaArray(lidmaatschappen),
               create: (fields) => {
-                const created = makeMutableEntry(fields, `m-new-${createdLidmaatschappen.length}`);
+                const created = makeMutableEntry(fields, `m-new-${createdLidmaatschappen.length}`, true);
                 createdLidmaatschappen.push(created);
                 lidmaatschappen.push(created);
                 return created;
@@ -1349,7 +1382,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
           throw new Error(`Unexpected libByName('${libName}')`);
         };
         // iOS-strict dialog() exposing only title, text, positiveButton, show (no negativeButton/view/ui)
-        ctx.dialog = () => {
+        ctx.dialog = function () {
           const state = { title: "", text: "", buttonLabel: "", callback: null, shown: false };
           const api = {
             title(t) {
@@ -1376,8 +1409,10 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
           return api;
         };
 
-        vm.runInContext(actionScript, ctx, { filename: "<wizard-action>" });
-        return { createdAanwezigheden, createdLidmaatschappen, dialogs };
+        // Load Shared Script first, then invoke the 1-line Action (matching Memento runtime)
+        vm.runInContext(sharedScript, ctx, { filename: "<wizard-shared>" });
+        const result = vm.runInContext(actionScript, ctx, { filename: "<wizard-action>" });
+        return { result, createdAanwezigheden, createdLidmaatschappen, dialogs };
       }
 
       const activeFamily = makeMutableEntry(
@@ -1399,7 +1434,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       const firstRun = runAction({
         lidEntry: jan,
         args: {
-          Datum: CLUBAVOND,
+          Datum: javaDate(CLUBAVOND),
           Hoedanigheid: javaString("Nieuw jaarlid - familie"),
           "Alle uitleningen terug": javaBoolean(true),
         },
@@ -1408,19 +1443,24 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         uitleningen: [openLoan],
       });
 
-      // Loan returned with In set BEFORE Teruggebracht = "Ja"
+      const expectedClubavondMs = new Date(2026, 3, 17, 12, 0, 0).getTime();
+      const expectedRenewalStartMs = new Date(2026, 11, 1, 12, 0, 0).getTime();
+
+      expect(firstRun.result.ok).toBe(true);
+      // Loan returned with In set BEFORE Teruggebracht = "Ja" using Memento-safe epoch ms
       expect(openLoan._meta.setOrder).toEqual(["In", "Teruggebracht"]);
-      expect(openLoan.field("In")).toEqual(new Date(2026, 3, 17));
+      expect(openLoan.field("In")).toBe(expectedClubavondMs);
       expect(openLoan.field("Teruggebracht")).toBe("Ja");
 
-      // Consecutive Familie membership created and linked to both family members
+      // Consecutive Familie membership created with epoch ms Start and linked to both family members
       expect(firstRun.createdLidmaatschappen).toHaveLength(1);
-      expect(firstRun.createdLidmaatschappen[0].field("Start")).toEqual(new Date(2026, 11, 1));
+      expect(firstRun.createdLidmaatschappen[0].field("Start")).toBe(expectedRenewalStartMs);
       expect(firstRun.createdLidmaatschappen[0].field("Lidgeld")).toBe(18);
       expect(firstRun.createdLidmaatschappen[0]._meta.links["Lid/Leden"]).toEqual([jan, an]);
 
-      // Aanwezigheid created, linked to Lid, and shown via positiveButton
+      // Aanwezigheid created with epoch ms Datum, linked to Lid, and shown via positiveButton
       expect(firstRun.createdAanwezigheden).toHaveLength(1);
+      expect(firstRun.createdAanwezigheden[0].field("Datum")).toBe(expectedClubavondMs);
       expect(firstRun.createdAanwezigheden[0].field("Totaal")).toBe(20);
       expect(firstRun.createdAanwezigheden[0]._meta.links.Lid).toEqual([jan]);
       expect(firstRun.createdAanwezigheden[0]._meta.getShown()).toBe(1);
@@ -1441,11 +1481,71 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         uitleningen: [openLoan],
       });
 
+      expect(duplicateRun.result.ok).toBe(false);
       expect(duplicateRun.createdAanwezigheden).toHaveLength(0);
       expect(duplicateRun.createdLidmaatschappen).toHaveLength(0);
       expect(duplicateRun.dialogs[0].title).toBe("Check-in overgeslagen");
       expect(duplicateRun.dialogs[0].text).toBe("Jan Peeters is al ingecheckt op 17/04/2026.");
       expect(firstRun.createdAanwezigheden[0]._meta.getShown()).toBe(2);
+
+      // Missing Library Access permissions surface a clear dialog instead of crashing
+      const missingPermRun = runAction({
+        lidEntry: jan,
+        args: { Datum: CLUBAVOND, Hoedanigheid: "Automatisch", "Alle uitleningen terug": false },
+        deniedLibs: ["Aanwezigheden", "Uitleningen"],
+      });
+
+      expect(missingPermRun.result.ok).toBe(false);
+      expect(missingPermRun.result.plan).toBeNull();
+      expect(missingPermRun.dialogs).toHaveLength(1);
+      expect(missingPermRun.dialogs[0].title).toBe("Check-in mislukt");
+      expect(missingPermRun.dialogs[0].text).toContain("Aanwezigheden, Uitleningen");
+    });
+
+    test("executeCheckIn handles null context, invalid lid, and headless calls without dialog", () => {
+      const nullRes = Aanwezigheden.executeCheckIn(null);
+      expect(nullRes.ok).toBe(false);
+      expect(nullRes.plan).toBeNull();
+      expect(nullRes.error).toContain("Aanwezigheden, Lidmaatschappen, Uitleningen");
+
+      const created = [];
+      const libs = {
+        aanwezighedenLib: {
+          entries: () => [],
+          create: (fields) => {
+            const entryObj = {
+              fields,
+              links: {},
+              link(name, target) {
+                this.links[name] = target;
+              },
+            };
+            created.push(entryObj);
+            return entryObj;
+          },
+        },
+        lidmaatschappenLib: { entries: () => [], create: () => ({ link() {} }) },
+        uitleningenLib: { entries: () => [] },
+      };
+
+      const invalidLidRes = Aanwezigheden.executeCheckIn({ ...libs, lid: null, datum: CLUBAVOND });
+      expect(invalidLidRes.ok).toBe(false);
+      expect(invalidLidRes.error).toBe("Geen lid geselecteerd.");
+      expect(created).toHaveLength(0);
+
+      const headlessRes = Aanwezigheden.executeCheckIn({
+        ...libs,
+        lid: sofie,
+        datum: CLUBAVOND,
+        hoedanigheid: "Automatisch",
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+      expect(headlessRes.ok).toBe(true);
+      expect(created).toHaveLength(1);
+      expect(created[0].fields.Datum).toBe(new Date(2026, 3, 17, 12, 0, 0).getTime());
+      expect(created[0].fields.Hoedanigheid).toBe("Eerste deelname");
+      expect(created[0].links.Lid).toBe(sofie);
     });
   });
 });

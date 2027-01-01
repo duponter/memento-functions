@@ -28,7 +28,13 @@ Een snelle, foutbestendige **check-in wizard** voor clubavonden van Forum Mortse
   - **Geen `ui()`, `dialog().view()`, `.negativeButton()`, `.neutralButton()` of `.autoDismiss()`** — deze zijn `undefined` op iOS.
 - **3 compacte Action Arguments:**
   1. **`Datum`** (`Date`, standaard vandaag) — clubavonddatum (historisch datumvast).
-  2. **`Hoedanigheid`** (`Single-choice List`, standaard `Automatisch`) — auto-detecteert `Jaarlid` / `Eerste deelname` / `Eénmalig`, maar is met 1 tik overschrijfbaar (`Eerste deelname`, `Eénmalig`, `Jaarlid`, `Nieuw jaarlid`, `Nieuw jaarlid - familie`).
+  2. **`Hoedanigheid`** (`Single-choice List`, standaard `Automatisch`):
+     - **`Automatisch` (standaardkeuze voor 95% van de check-ins):** laat de wizard zelf de juiste hoedanigheid bepalen op de gekozen `Datum`:
+       1. Actief `Lidmaatschap` op `Datum` → **`Jaarlid`** (EUR 0,00)
+       2. Geen actief lidmaatschap en 0 eerdere `Aanwezigheden` vóór `Datum` → **`Eerste deelname`** (EUR 0,00)
+       3. Geen actief lidmaatschap en wél eerdere `Aanwezigheden` → **`Eénmalig`** (EUR 2,00)
+     - `Automatisch` wordt **nooit** als waarde in `Aanwezigheden` opgeslagen; het wordt altijd vertaald naar een van de echte keuzes.
+     - Kies enkel een andere optie om een nieuw/verlengd lidmaatschap te registreren (`Nieuw jaarlid`, `Nieuw jaarlid - familie`) of om de automatische detectie bewust te overschrijven (`Eerste deelname`, `Eénmalig`, `Jaarlid`).
   3. **`Alle uitleningen terug`** (`Boolean` / checkbox, standaard `false`) — zet in 1 tik alle openstaande uitleningen van dit `Lid` op teruggebracht (`In = Datum`, `Teruggebracht = "Ja"`).
      - *Platformbeperking:* Memento's native Action Arguments zijn statisch en kunnen niet dynamisch verborgen worden wanneer een `Lid` geen openstaande uitleningen heeft; indien er geen openstaande uitleningen zijn is de optie een veilige no-op.
      - *Instructie gedeeltelijke terugbrenging:* Brengt een jaarlid slechts een deel van de geleende spellen terug? Zet de individuele teruggebrachte spellen **eerst** op `Teruggebracht = Ja` in `Uitleningen` (via de bestaande lijst-trigger), en voer daarna `Check-in` uit met `Alle uitleningen terug` **uitgevinkt** — de wizard telt automatisch alle spellen mee die op de clubavonddatum teruggebracht zijn.
@@ -66,37 +72,57 @@ Alle business logic staat in strict ES5 pure functions (zonder bare Memento glob
   - `filterForLid`, `filterOpenForLid`, `calculatePeriode`, `calculateBedrag`, `formatSpelLines`, `formatUitgeleendeSpellen`, `switchTeruggebracht`.
 - **`functions/forummortsel/aanwezigheden.js` (`Aanwezigheden`):**
   - `bijdrageForHoedanigheid`, `normalizeUitleningenBedrag`, `createBetalingQR`, `calculateReadOnlyFields`.
-  - Wizard-logica: `findForLidOnDate`, `hasPriorAanwezigheid`, `resolveHoedanigheid`, `planCheckIn`.
+  - Wizard-logica: `findForLidOnDate`, `hasPriorAanwezigheid`, `resolveHoedanigheid`, `planCheckIn`, `executeCheckIn`.
 
 ---
 
-## 5. Memento Setup Guide (`Check-in` Action op `Leden`)
+## 5. Memento Setup Guide (`Shared Script` + `Check-in` Action op `Leden`)
 
-### Stap A — Maak de Action aan op `Leden`
+> **Belangrijk (Memento-beperking):** In Memento kun je externe **JavaScript Libraries (GitHub Repositories & `moment.min.js`)** enkel toevoegen op een **Shared Script** — niet rechtstreeks op een Action. Daarom plaatsen we een korte `runCheckInWizard(...)`-functie in een **Shared Script** op `Leden`, en roept de Action `Check-in` die functie met **1 lijn** aan. Alle echte wizard-logica (incl. Memento-veilige datumconversie naar epoch-ms) leeft in `Aanwezigheden.executeCheckIn` in GitHub.
+
+### Stap A — Maak een Shared Script aan op `Leden` & koppel GitHub-libraries
+
+1. Open library **`Leden`** → **Scripts** → **`+`** → **Shared** *(Shared Script)*.
+2. Open de tab **JavaScript Libraries → Repositories**:
+   - Repository **`https://github.com/duponter/memento-functions/functions`**: selecteer **`utils.js`** en **`sepa-qr.js`**.
+   - Repository **`https://github.com/duponter/memento-functions/functions/forummortsel`**: selecteer **`leden.js`**, **`lidmaatschappen.js`**, **`uitleningen.js`** en **`aanwezigheden.js`**.
+   - **`moment.min.js`:** **aanvinken** (gebruikt door `Lidmaatschappen.formatEinde`).
+3. Plak onderstaande wrapper-functie in het **Shared Script** en vervang `<Naam rekeninghouder>` en `<BE IBAN>` door de echte clubgegevens (committeer deze nooit in de publieke GitHub-repo):
+
+```js
+function runCheckInWizard(lid, datum, hoedanigheid, alleUitleningenTerug) {
+  var tarieven = { nieuw: 0, jaarlid: 0, bezoeker: 2, individueel: 12, familie: 18, uitlening: 1 };
+  var rekening = { houder: "<Naam rekeninghouder>", iban: "<BE IBAN>", bic: "" };
+
+  return Aanwezigheden.executeCheckIn({
+    lid: lid,
+    datum: datum,
+    hoedanigheid: hoedanigheid,
+    alleUitleningenTerug: alleUitleningenTerug,
+    aanwezighedenLib: libByName("Aanwezigheden"),
+    lidmaatschappenLib: libByName("Lidmaatschappen"),
+    uitleningenLib: libByName("Uitleningen"),
+    dialog: dialog,
+    tarieven: tarieven,
+    rekening: rekening
+  });
+}
+```
+
+### Stap B — Maak de Action `Check-in` aan op `Leden` & configureer Arguments
 
 1. Open library **`Leden`** → **Scripts** → **`+`** → **Action**.
 2. **Name:** `Check-in`
 3. **Place of action:** **`Entries in List`** *(werkt op Desktop, Android en iOS; op iOS toont Memento een standaard `▶`-icoon)*.
-
-### Stap B — Configureer de Action Arguments (tab **Arguments**)
-
-Voeg deze 3 argumenten toe in exact deze volgorde (let op exacte spelling/hoofdletters):
+4. Voeg onder de tab **Arguments** deze 3 argumenten toe in exact deze volgorde (let op exacte spelling/hoofdletters):
 
 | Argument Name | Type | Default | Opties / Opmerking |
 | --- | --- | --- | --- |
 | `Datum` | **Date** | *(Current date / Today)* | Clubavonddatum; standaard vandaag |
-| `Hoedanigheid` | **Single-choice List** | `Automatisch` | Waarden: `Automatisch`, `Eerste deelname`, `Eénmalig`, `Jaarlid`, `Nieuw jaarlid`, `Nieuw jaarlid - familie` |
+| `Hoedanigheid` | **Single-choice List** | `Automatisch` | Waarden: `Automatisch`, `Eerste deelname`, `Eénmalig`, `Jaarlid`, `Nieuw jaarlid`, `Nieuw jaarlid - familie`. **`Automatisch`** kiest zelf `Jaarlid` (actief lidmaatschap), `Eerste deelname` (0 eerdere aanwezigheden) of `Eénmalig` (terugkerende bezoeker) en wordt nooit zelf opgeslagen. |
 | `Alle uitleningen terug` | **Boolean** *(Checkbox)* | `false` *(uitgevinkt)* | Zet alle openstaande uitleningen van dit lid op teruggebracht op `Datum`. Voor losse/gedeeltelijke terugbrengingen: vink eerst `Teruggebracht` aan in `Uitleningen` en laat dit uitgevinkt. |
 
-### Stap C — Koppel JavaScript Libraries (tab **JavaScript Libraries → Repositories**)
-
-1. Repository **`https://github.com/duponter/memento-functions/functions`**:
-   - Selecteer **`utils.js`** en **`sepa-qr.js`**.
-2. Repository **`https://github.com/duponter/memento-functions/functions/forummortsel`**:
-   - Selecteer **`leden.js`**, **`lidmaatschappen.js`**, **`uitleningen.js`** en **`aanwezigheden.js`**.
-3. **`moment.min.js`:** **aanvinken** (gebruikt door `Lidmaatschappen.formatEinde`).
-
-### Stap D — Stel Permissies in (tab **Permissions**)
+### Stap C — Stel Permissies in op de Action (tab **Permissions**)
 
 - **Library Access (lezen & schrijven):**
   - **`Aanwezigheden`**
@@ -107,83 +133,19 @@ Voeg deze 3 argumenten toe in exact deze volgorde (let op exacte spelling/hoofdl
 
 > **Belangrijk:** Controleer Library Access-permissies op **elk toestel** (Windows Desktop, Android, iOS) na het synchroniseren via Memento Cloud.
 
-### Stap E — Plak het dunne Action-script
-
-Vervang `<Naam rekeninghouder>` en `<BE IBAN>` in Memento door de echte clubgegevens (committeer deze nooit in de publieke GitHub-repo):
+### Stap D — Plak de 1-lijn Action-call
 
 ```js
-var tarieven = { nieuw: 0, jaarlid: 0, bezoeker: 2, individueel: 12, familie: 18, uitlening: 1 };
-var rekening = { houder: "<Naam rekeninghouder>", iban: "<BE IBAN>", bic: "" };
-
-var lid = entry();
-var aanwezighedenLib = libByName("Aanwezigheden");
-var lidmaatschappenLib = libByName("Lidmaatschappen");
-var uitleningenLib = libByName("Uitleningen");
-
-var plan = Aanwezigheden.planCheckIn(lid, arg("Datum"), {
-  hoedanigheid: arg("Hoedanigheid"),
-  alleUitleningenTerug: arg("Alle uitleningen terug"),
-  aanwezighedenEntries: aanwezighedenLib.entries(),
-  lidmaatschappenEntries: lidmaatschappenLib.entries(),
-  uitleningenEntries: uitleningenLib.entries(),
-  tarieven: tarieven,
-  rekening: rekening
-});
-
-if (!plan.ok) {
-  dialog()
-    .title("Check-in overgeslagen")
-    .text(plan.error)
-    .positiveButton("OK", function () {
-      if (plan.existingEntry) {
-        plan.existingEntry.show();
-      }
-    })
-    .show();
-} else {
-  for (var i = 0; i < plan.uitleningenToReturn.length; i++) {
-    plan.uitleningenToReturn[i].set("In", plan.datum);
-    plan.uitleningenToReturn[i].set("Teruggebracht", "Ja");
-  }
-
-  if (plan.lidmaatschap) {
-    var nieuwLidmaatschap = lidmaatschappenLib.create({
-      "Start": plan.lidmaatschap.start,
-      "Lidgeld": plan.lidmaatschap.lidgeld
-    });
-    for (var j = 0; j < plan.lidmaatschap.leden.length; j++) {
-      nieuwLidmaatschap.link("Lid/Leden", plan.lidmaatschap.leden[j]);
-    }
-  }
-
-  var aanwezigheid = aanwezighedenLib.create({
-    "Datum": plan.aanwezigheid.datum,
-    "Beschrijving": plan.aanwezigheid.beschrijving,
-    "Hoedanigheid": plan.aanwezigheid.hoedanigheid,
-    "Bijdrage": plan.aanwezigheid.bijdrage,
-    "Uitleningen": plan.aanwezigheid.uitleningen,
-    "Totaal": plan.aanwezigheid.totaal,
-    "Betaling": plan.aanwezigheid.betaling,
-    "Uitgeleende spellen": plan.aanwezigheid.uitgeleendeSpellen
-  });
-  aanwezigheid.link("Lid", lid);
-
-  dialog()
-    .title(plan.summaryTitle)
-    .text(plan.summaryText)
-    .positiveButton("OK", function () {
-      aanwezigheid.show();
-    })
-    .show();
-}
+runCheckInWizard(entry(), arg("Datum"), arg("Hoedanigheid"), arg("Alle uitleningen terug"));
 ```
 
 ### Vrijwilligersinstructie (kort, voor aan de kassa)
 
-1. **Gedeeltelijke uitleningen terugbrengen:** Brengt een jaarlid bv. 1 van 2 geleende spellen terug? Open eerst **`Uitleningen`**, zet enkel dat spel op **`Teruggebracht = Ja`**, en start daarna de `Check-in` op het `Lid` met `Alle uitleningen terug` **uitgevinkt**.
-2. **Alle uitleningen terugbrengen:** Vink tijdens `Check-in` gewoon **`Alle uitleningen terug`** aan.
-3. **Nieuw familielidmaatschap:** Kies `Nieuw jaarlid - familie` tijdens `Check-in`, en voeg direct daarna in **`Lidmaatschappen`** de overige gezinsleden toe op het veld `Lid/Leden` (bij verlenging van een bestaand actief familielidmaatschap gebeurt dit al automatisch).
-4. **Offline SEPA QR tonen:** Op **Android** opent de nieuwe `Aanwezigheid` met QR-code automatisch na tikken op `OK`. Op **iOS** open je na `OK` de nieuwste `Aanwezigheid` bovenaan in `Aanwezigheden` (of via de gekoppelde entries op het `Lid`).
+1. **Standaard check-in:** Laat `Hoedanigheid` gewoon op **`Automatisch`** staan — de wizard herkent zelf of iemand een actief `Jaarlid`, `Eerste deelname` (gratis) of `Eénmalig` (EUR 2,00) is. Kies enkel handmatig een andere optie bij een nieuw/verlengd lidmaatschap (`Nieuw jaarlid` / `Nieuw jaarlid - familie`) of een bewuste uitzondering.
+2. **Gedeeltelijke uitleningen terugbrengen:** Brengt een jaarlid bv. 1 van 2 geleende spellen terug? Open eerst **`Uitleningen`**, zet enkel dat spel op **`Teruggebracht = Ja`**, en start daarna de `Check-in` op het `Lid` met `Alle uitleningen terug` **uitgevinkt**.
+3. **Alle uitleningen terugbrengen:** Vink tijdens `Check-in` gewoon **`Alle uitleningen terug`** aan.
+4. **Nieuw familielidmaatschap:** Kies `Nieuw jaarlid - familie` tijdens `Check-in`, en voeg direct daarna in **`Lidmaatschappen`** de overige gezinsleden toe op het veld `Lid/Leden` (bij verlenging van een bestaand actief familielidmaatschap gebeurt dit al automatisch).
+5. **Offline SEPA QR tonen:** Op **Android** opent de nieuwe `Aanwezigheid` met QR-code automatisch na tikken op `OK`. Op **iOS** open je na `OK` de nieuwste `Aanwezigheid` bovenaan in `Aanwezigheden` (of via de gekoppelde entries op het `Lid`).
 
 ---
 
@@ -212,7 +174,7 @@ if (!plan.ok) {
 ### Stap 2 — Windows PC (Memento Desktop & Cloud Sync)
 - [ ] **Werk GitHub-libraries bij** in Memento Desktop (refresh repositories `functions` en `functions/forummortsel`).
 - [ ] **Optioneel maar aanbevolen (`Lidmaatschappen` JS-velden externaliseren):** vervang de 5 inline expressies (`Type`, `Einde Calculation`, `Einde`, `Status`, `Status Kleur`) door de 1-lijn calls uit [`docs/forummortsel/lidmaatschappen.md`](lidmaatschappen.md) (met `Execute script in real time: Yes` op `Type`, `Status` en `Status Kleur` en `moment.min.js` aangevinkt). Controleer bij 2 bestaande lidmaatschappen (1 actief, 1 vervallen) dat `Type`, `Einde`, `Status` en `Status Kleur` identiek blijven.
-- [ ] **Configureer Action `Check-in` op `Leden`** volgens [Sectie 5](#5-memento-setup-guide-check-in-action-op-leden) (Arguments, 6 GitHub JS-libraries + `moment.min.js`, Library Access voor `Aanwezigheden`, `Lidmaatschappen`, `Uitleningen`, `Collectie`, en echte `rekening`-gegevens).
+- [ ] **Configureer Shared Script + Action `Check-in` op `Leden`** volgens [Sectie 5](#5-memento-setup-guide-shared-script--check-in-action-op-leden) (Shared Script met 6 GitHub JS-libraries + `moment.min.js` + echte `rekening`-gegevens; Action met Arguments, Library Access voor `Aanwezigheden`, `Lidmaatschappen`, `Uitleningen`, `Collectie`, en de 1-lijn call `runCheckInWizard(...)`).
 - [ ] **Snelle desktop-test op een test-`Lid`:**
   1. Start `Check-in` → klik **Annuleer** → controleer dat er géén `Aanwezigheid` is aangemaakt.
   2. Start `Check-in` (`Automatisch`) → bevestig overzichtsdialoog → bevestig dat `aanwezigheid.show()` de nieuwe entry + SEPA QR opent.
