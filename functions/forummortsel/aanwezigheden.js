@@ -18,12 +18,55 @@ var Aanwezigheden = (function () {
     "Nieuw jaarlid - familie": "Familie"
   };
 
+  var DUTCH_MONTHS = [
+    "januari",
+    "februari",
+    "maart",
+    "april",
+    "mei",
+    "juni",
+    "juli",
+    "augustus",
+    "september",
+    "oktober",
+    "november",
+    "december"
+  ];
+
   function pad2(n) {
     return n < 10 ? "0" + n : String(n);
   }
 
   function formatDateDMY(date) {
     return pad2(date.getDate()) + "/" + pad2(date.getMonth() + 1) + "/" + date.getFullYear();
+  }
+
+  function formatMonthYear(date) {
+    return DUTCH_MONTHS[date.getMonth()] + " " + date.getFullYear();
+  }
+
+  function buildHoedanigheidInfo(hoedanigheid, isOverride, activeEinde, expiredEinde, hasPriorVisit) {
+    if (!isOverride) {
+      if (activeEinde) {
+        return "Jaarlidmaatschap nog geldig t.e.m. " + formatMonthYear(activeEinde) + " \u2192 " + hoedanigheid;
+      }
+      if (!hasPriorVisit) {
+        return "Geen eerdere aanwezigheid geregistreerd \u2192 " + hoedanigheid;
+      }
+      if (expiredEinde) {
+        return "Lidmaatschap vervallen (t.e.m. " + formatMonthYear(expiredEinde) + ") \u2192 " + hoedanigheid;
+      }
+      return "Geen lidmaatschap gevonden \u2192 " + hoedanigheid;
+    }
+    if (activeEinde) {
+      return "Handmatig gekozen (jaarlidmaatschap geldig t.e.m. " + formatMonthYear(activeEinde) + ")";
+    }
+    if (expiredEinde) {
+      return "Handmatig gekozen (lidmaatschap vervallen t.e.m. " + formatMonthYear(expiredEinde) + ")";
+    }
+    return hasPriorVisit
+      ? "Handmatig gekozen (geen lidmaatschap gevonden)"
+      : "Handmatig gekozen (geen eerdere aanwezigheid geregistreerd)";
   }
 
   function formatEuro(amount) {
@@ -229,9 +272,12 @@ var Aanwezigheden = (function () {
   function buildCheckInSummary(ctx) {
     var lines = [
       "Datum: " + formatDateDMY(ctx.datum),
-      "Hoedanigheid: " + ctx.hoedanigheid,
-      ""
+      "Hoedanigheid: " + ctx.hoedanigheid
     ];
+    if (ctx.hoedanigheidInfo) {
+      lines.push(ctx.hoedanigheidInfo);
+    }
+    lines.push("");
 
     if (ctx.lidmaatschapPlan) {
       lines.push(
@@ -292,7 +338,7 @@ var Aanwezigheden = (function () {
   }
 
   /**
-   * Resolves Hoedanigheid from an optional override ("Automatisch" or empty uses domain rules).
+   * Resolves Hoedanigheid from an optional override ("Geen wijziging" or empty uses domain rules).
    *
    * Execute script in real time: No
    * @example Aanwezigheden.resolveHoedanigheid(arg("Hoedanigheid"), isActive, hasPriorVisit);
@@ -350,11 +396,27 @@ var Aanwezigheden = (function () {
     }
 
     var activeLidmaatschap = Lidmaatschappen.findActiveForLid(opts.lidmaatschappenEntries, lid, datum);
+    var activeEinde = activeLidmaatschap
+      ? Lidmaatschappen.calculateEinde(Utils.safeField(activeLidmaatschap, "Start"))
+      : null;
+    var expiredLidmaatschap = activeLidmaatschap
+      ? null
+      : Lidmaatschappen.findLatestExpiredForLid(opts.lidmaatschappenEntries, lid, datum);
+    var expiredEinde = expiredLidmaatschap
+      ? Lidmaatschappen.calculateEinde(Utils.safeField(expiredLidmaatschap, "Start"))
+      : null;
     var hasPriorVisit = hasPriorAanwezigheid(opts.aanwezighedenEntries, lid, datum);
 
     var requested = Utils.cleanLine(opts.hoedanigheid);
     var isOverride = Object.prototype.hasOwnProperty.call(BIJDRAGE_CONFIG, requested);
     var hoedanigheid = resolveHoedanigheid(requested, activeLidmaatschap !== null, hasPriorVisit);
+    var hoedanigheidInfo = buildHoedanigheidInfo(
+      hoedanigheid,
+      isOverride,
+      activeEinde,
+      expiredEinde,
+      hasPriorVisit
+    );
 
     var lidmaatschapType = Object.prototype.hasOwnProperty.call(LIDMAATSCHAP_TYPE_BY_HOEDANIGHEID, hoedanigheid)
       ? LIDMAATSCHAP_TYPE_BY_HOEDANIGHEID[hoedanigheid]
@@ -414,6 +476,7 @@ var Aanwezigheden = (function () {
     var summaryText = buildCheckInSummary({
       datum: datum,
       hoedanigheid: hoedanigheid,
+      hoedanigheidInfo: hoedanigheidInfo,
       lidmaatschapPlan: lidmaatschapPlan,
       bijdrageBedrag: bijdrage.bedrag,
       returnedCount: returnedCount,
@@ -432,6 +495,7 @@ var Aanwezigheden = (function () {
       datum: datum,
       lidNaam: lidNaam,
       hoedanigheid: hoedanigheid,
+      hoedanigheidInfo: hoedanigheidInfo,
       isOverride: isOverride,
       hasActiveLidmaatschap: activeLidmaatschap !== null,
       hasPriorVisit: hasPriorVisit,

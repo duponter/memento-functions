@@ -328,4 +328,65 @@ describe("functions/utils.js", () => {
       expect(Utils.containsEntry(list, target)).toBe(false);
     });
   });
+
+  describe("toMementoDateMs", () => {
+    const expectedNoon = new Date(2026, 3, 17, 12, 0, 0).getTime();
+
+    test.each([
+      ["Date at local midnight", new Date(2026, 3, 17, 0, 0, 0)],
+      ["Date at late evening", new Date(2026, 3, 17, 23, 59, 59)],
+      ["Rhino java.util.Date wrapper", javaDate(new Date(2026, 3, 17, 20, 0))],
+      ["ISO date string", "2026-04-17"],
+      ["epoch ms timestamp", new Date(2026, 3, 17, 8, 30).getTime()],
+    ])("normalizes %s to local noon epoch ms", (_name, input) => {
+      expect(Utils.toMementoDateMs(input)).toBe(expectedNoon);
+    });
+
+    test.each([
+      ["null", null],
+      ["undefined", undefined],
+      ["invalid string", "not-a-date"],
+      ["invalid Date", new Date(Number.NaN)],
+    ])("returns null for %s", (_name, input) => {
+      expect(Utils.toMementoDateMs(input)).toBeNull();
+    });
+  });
+
+  describe("findMissingLibraries", () => {
+    const readOnlyLib = { entries: () => [] };
+    const readWriteLib = { entries: () => [], create: () => ({}) };
+
+    test("returns empty array when all required libraries meet read/write capabilities", () => {
+      expect(
+        Utils.findMissingLibraries([
+          { name: "Aanwezigheden", lib: readWriteLib, write: true },
+          { name: "Uitleningen", lib: readOnlyLib, write: false },
+          { name: "LeesOnly", lib: readOnlyLib, write: javaBoolean(false) },
+          { name: "Collectie", lib: readOnlyLib },
+        ])
+      ).toEqual([]);
+    });
+
+    test("reports missing, null, read-only-when-write-required, and malformed library handles", () => {
+      expect(
+        Utils.findMissingLibraries([
+          { name: "Aanwezigheden", lib: null, write: true },
+          { name: "Lidmaatschappen", lib: readOnlyLib, write: javaBoolean(true) },
+          { name: "GeenEntries", lib: { create: () => ({}) }, write: true },
+          { name: "Uitleningen", lib: {} },
+          { name: javaString("Collectie"), lib: readWriteLib, write: false },
+        ])
+      ).toEqual(["Aanwezigheden", "Lidmaatschappen", "GeenEntries", "Uitleningen"]);
+    });
+
+    test("handles null, non-array, Rhino array-like, and malformed requirement entries defensively", () => {
+      expect(Utils.findMissingLibraries(null)).toEqual([]);
+      expect(Utils.findMissingLibraries("invalid")).toEqual([]);
+      expect(
+        Utils.findMissingLibraries(
+          toJavaArray([null, {}, { name: "   ", lib: null }, { name: "Items", lib: null }])
+        )
+      ).toEqual(["Items"]);
+    });
+  });
 });

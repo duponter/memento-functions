@@ -7,6 +7,7 @@ import {
   createMementoContext,
   evalFieldExpression,
   javaBoolean,
+  javaDate,
   javaString,
   loadFunctions,
   mockEntry,
@@ -540,15 +541,15 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
 
   describe("resolveHoedanigheid", () => {
     test.each([
-      ["Automatisch: active member -> Jaarlid", "Automatisch", true, false, "Jaarlid"],
-      ["Automatisch: first visit without membership -> Eerste deelname", "Automatisch", false, false, "Eerste deelname"],
-      ["Automatisch: returning visitor without membership -> Eénmalig", "Automatisch", false, true, "Eénmalig"],
-      ["empty string behaves like Automatisch", "", false, false, "Eerste deelname"],
-      ["null behaves like Automatisch", null, true, true, "Jaarlid"],
-      ["undefined behaves like Automatisch", undefined, false, true, "Eénmalig"],
-      ["non-string number behaves like Automatisch", 123, false, false, "Eerste deelname"],
-      ["Object.prototype key behaves like Automatisch", "toString", false, true, "Eénmalig"],
-      ["unrecognized value falls back to Automatisch", "Onbekend", false, true, "Eénmalig"],
+      ["Geen wijziging: active member -> Jaarlid", "Geen wijziging", true, false, "Jaarlid"],
+      ["Geen wijziging: first visit without membership -> Eerste deelname", "Geen wijziging", false, false, "Eerste deelname"],
+      ["Geen wijziging: returning visitor without membership -> Eénmalig", "Geen wijziging", false, true, "Eénmalig"],
+      ["empty string behaves like Geen wijziging", "", false, false, "Eerste deelname"],
+      ["null behaves like Geen wijziging", null, true, true, "Jaarlid"],
+      ["undefined behaves like Geen wijziging", undefined, false, true, "Eénmalig"],
+      ["non-string number behaves like Geen wijziging", 123, false, false, "Eerste deelname"],
+      ["Object.prototype key behaves like Geen wijziging", "toString", false, true, "Eénmalig"],
+      ["unrecognized value falls back to Geen wijziging", "Onbekend", false, true, "Eénmalig"],
       ["explicit override to Eerste deelname", "Eerste deelname", false, true, "Eerste deelname"],
       ["explicit override to Eénmalig", "Eénmalig", false, false, "Eénmalig"],
       ["explicit override to Jaarlid", "Jaarlid", false, true, "Jaarlid"],
@@ -568,7 +569,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
 
     test("plans a free first visit (Eerste deelname) when Lid has 0 prior Aanwezigheden and no active membership", () => {
       const plan = Aanwezigheden.planCheckIn(sofie, CLUBAVOND, {
-        hoedanigheid: "Automatisch",
+        hoedanigheid: "Geen wijziging",
         beschrijving: "  Nieuwe\r\nbezoeker  ",
         aanwezighedenEntries: [],
         lidmaatschappenEntries: [],
@@ -585,6 +586,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         datum: new Date(2026, 3, 17),
         lidNaam: "Sofie Janssens",
         hoedanigheid: "Eerste deelname",
+        hoedanigheidInfo: "Geen eerdere aanwezigheid geregistreerd → Eerste deelname",
         isOverride: false,
         hasActiveLidmaatschap: false,
         hasPriorVisit: false,
@@ -606,6 +608,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         summaryText: [
           "Datum: 17/04/2026",
           "Hoedanigheid: Eerste deelname",
+          "Geen eerdere aanwezigheid geregistreerd → Eerste deelname",
           "",
           "Avondbijdrage (Eerste deelname): EUR 0,00",
           "Totaal te betalen: EUR 0,00",
@@ -647,6 +650,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         rekening: DEFAULT_REKENING,
       });
       expect(overrideToFirst.hoedanigheid).toBe("Eerste deelname");
+      expect(overrideToFirst.hoedanigheidInfo).toBe("Handmatig gekozen (geen lidmaatschap gevonden)");
       expect(overrideToFirst.isOverride).toBe(true);
       expect(overrideToFirst.aanwezigheid).toEqual({
         datum: new Date(2026, 3, 17),
@@ -686,6 +690,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Eénmalig",
+          "Geen lidmaatschap gevonden → Eénmalig",
           "",
           "Avondbijdrage (Eénmalig): EUR 2,00",
           "Totaal te betalen: EUR 2,00",
@@ -693,6 +698,48 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
           "SEPA QR staat klaar op de nieuwe Aanwezigheid (open in Aanwezigheden op iOS).",
         ].join("\n")
       );
+    });
+
+    test("shows expired membership end month in summaryText for returning visitor with expired membership", () => {
+      const expiredMembership = makeLidmaatschap({
+        leden: [sofie],
+        start: new Date(2025, 2, 14), // ends Fri Feb 27 2026
+        lidgeld: 12,
+      });
+      const plan = Aanwezigheden.planCheckIn(sofie, CLUBAVOND, {
+        hoedanigheid: "Geen wijziging",
+        aanwezighedenEntries: [makeAanwezigheid({ lid: sofie, datum: new Date(2026, 1, 13) })],
+        lidmaatschappenEntries: [expiredMembership],
+        uitleningenEntries: [],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+
+      expect(plan.ok).toBe(true);
+      expect(plan.hoedanigheid).toBe("Eénmalig");
+      expect(plan.hoedanigheidInfo).toBe("Lidmaatschap vervallen (t.e.m. februari 2026) → Eénmalig");
+      expect(plan.summaryText).toBe(
+        [
+          "Datum: 17/04/2026",
+          "Hoedanigheid: Eénmalig",
+          "Lidmaatschap vervallen (t.e.m. februari 2026) → Eénmalig",
+          "",
+          "Avondbijdrage (Eénmalig): EUR 2,00",
+          "Totaal te betalen: EUR 2,00",
+          "",
+          "SEPA QR staat klaar op de nieuwe Aanwezigheid (open in Aanwezigheden op iOS).",
+        ].join("\n")
+      );
+
+      const manualOverride = Aanwezigheden.planCheckIn(sofie, CLUBAVOND, {
+        hoedanigheid: "Nieuw jaarlid",
+        aanwezighedenEntries: [makeAanwezigheid({ lid: sofie, datum: new Date(2026, 1, 13) })],
+        lidmaatschappenEntries: [expiredMembership],
+        uitleningenEntries: [],
+        tarieven: DEFAULT_TARIEVEN,
+        rekening: DEFAULT_REKENING,
+      });
+      expect(manualOverride.hoedanigheidInfo).toBe("Handmatig gekozen (lidmaatschap vervallen t.e.m. februari 2026)");
     });
 
     test("evaluates active Jaarlid historically on past clubavond date even when clock is after expiration", () => {
@@ -778,6 +825,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Jaarlid",
+          "Jaarlidmaatschap nog geldig t.e.m. november 2026 → Jaarlid",
           "",
           "Avondbijdrage (Jaarlid): EUR 0,00",
           "Uitleningen (1 teruggebracht): EUR 3,00",
@@ -819,6 +867,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Jaarlid",
+          "Jaarlidmaatschap nog geldig t.e.m. november 2026 → Jaarlid",
           "",
           "Avondbijdrage (Jaarlid): EUR 0,00",
           "Totaal te betalen: EUR 0,00",
@@ -856,6 +905,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Jaarlid",
+          "Jaarlidmaatschap nog geldig t.e.m. november 2026 → Jaarlid",
           "",
           "Avondbijdrage (Jaarlid): EUR 0,00",
           "Uitleningen (1 teruggebracht): EUR 0,00",
@@ -918,6 +968,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Jaarlid",
+          "Jaarlidmaatschap nog geldig t.e.m. november 2026 → Jaarlid",
           "",
           "Avondbijdrage (Jaarlid): EUR 0,00",
           "Uitleningen (2 teruggebracht): EUR 5,00",
@@ -967,6 +1018,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Nieuw jaarlid",
+          "Handmatig gekozen (geen eerdere aanwezigheid geregistreerd)",
           "",
           "Lidmaatschap (Individueel): EUR 12,00",
           "Geldig: 17/04/2026 t.e.m. 26/03/2027",
@@ -1012,6 +1064,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Nieuw jaarlid - familie",
+          "Handmatig gekozen (geen eerdere aanwezigheid geregistreerd)",
           "",
           "Lidmaatschap (Familie): EUR 18,00",
           "Geldig: 17/04/2026 t.e.m. 26/03/2027",
@@ -1054,6 +1107,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 23/10/2026",
           "Hoedanigheid: Nieuw jaarlid - familie",
+          "Handmatig gekozen (jaarlidmaatschap geldig t.e.m. november 2026)",
           "",
           "Verlenging lidmaatschap (Familie): EUR 18,00",
           "Geldig: 01/12/2026 t.e.m. 26/11/2027",
@@ -1096,6 +1150,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 17/04/2026",
           "Hoedanigheid: Eénmalig",
+          "Geen lidmaatschap gevonden → Eénmalig",
           "",
           "Avondbijdrage (Eénmalig): EUR 2,00",
           "Uitleningen (1 teruggebracht): EUR 2,00",
@@ -1265,6 +1320,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         [
           "Datum: 10/06/2026",
           "Hoedanigheid: Eénmalig",
+          "Handmatig gekozen (geen eerdere aanwezigheid geregistreerd)",
           "",
           "Avondbijdrage (Eénmalig): EUR 2,00",
           "Totaal te betalen: EUR 2,00",
@@ -1274,17 +1330,38 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       );
     });
 
-    test("documented Action script in docs/forummortsel/aanwezigheid-wizard.md runs cleanly in an iOS-strict sandbox", () => {
+    test("documented Shared Script + 1-line Action in docs/forummortsel/aanwezigheid-wizard.md run cleanly in an iOS-strict sandbox", () => {
       const docPath = resolve(REPO_ROOT, "docs/forummortsel/aanwezigheid-wizard.md");
       const doc = readFileSync(docPath, "utf8");
-      const match = doc.match(/```js\n([\s\S]*?)\n```/);
-      expect(match, "expected fenced js Action script block in aanwezigheid-wizard.md").not.toBeNull();
-      const actionScript = match[1]
+      const blocks = [...doc.matchAll(/```js\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+      expect(blocks.length, "expected Shared Script and 1-line Action js blocks in aanwezigheid-wizard.md").toBe(2);
+      const sharedScript = blocks[0]
         .replace("<Naam rekeninghouder>", DEFAULT_REKENING.houder)
         .replace("<BE IBAN>", DEFAULT_REKENING.iban);
+      const actionScript = blocks[1];
 
-      function makeMutableEntry(initialFields = {}, id = undefined) {
+      const DATE_FIELDS = new Set(["Datum", "Start", "In"]);
+
+      function assertMementoDateWrite(name, value) {
+        if (!DATE_FIELDS.has(name) || value === null) {
+          return;
+        }
+        // Mirror Memento Desktop/Rhino: Date fields in create()/set() require epoch ms numbers,
+        // NOT raw JS Date objects (which fail with DateTimeParseException on toString()).
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+          throw new Error(
+            `Cannot set value '${String(value)}' for field ${name}: expected finite epoch ms timestamp`
+          );
+        }
+      }
+
+      function makeMutableEntry(initialFields = {}, id = undefined, validateDates = false) {
         const store = { ...initialFields };
+        if (validateDates) {
+          for (const [k, v] of Object.entries(store)) {
+            assertMementoDateWrite(k, v);
+          }
+        }
         const links = {};
         const setOrder = [];
         let shown = 0;
@@ -1294,6 +1371,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
             return Object.prototype.hasOwnProperty.call(store, name) ? store[name] : null;
           },
           set(name, value) {
+            assertMementoDateWrite(name, value);
             setOrder.push(name);
             store[name] = value;
           },
@@ -1312,7 +1390,15 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         return entryObj;
       }
 
-      function runAction({ lidEntry, args, aanwezigheden = [], lidmaatschappen = [], uitleningen = [] }) {
+      function runAction({
+        lidEntry,
+        args,
+        aanwezigheden = [],
+        lidmaatschappen = [],
+        uitleningen = [],
+        deniedLibs = [],
+        readOnlyLibs = [],
+      }) {
         const createdAanwezigheden = [];
         const createdLidmaatschappen = [];
         const dialogs = [];
@@ -1321,27 +1407,32 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         ctx.entry = () => lidEntry;
         ctx.arg = (name) => (Object.prototype.hasOwnProperty.call(args, name) ? args[name] : null);
         ctx.libByName = (libName) => {
+          if (deniedLibs.includes(libName)) {
+            return null;
+          }
           if (libName === "Aanwezigheden") {
-            return {
-              entries: () => toJavaArray(aanwezigheden),
-              create: (fields) => {
-                const created = makeMutableEntry(fields, `a-new-${createdAanwezigheden.length}`);
+            const handle = { entries: () => toJavaArray(aanwezigheden) };
+            if (!readOnlyLibs.includes(libName)) {
+              handle.create = (fields) => {
+                const created = makeMutableEntry(fields, `a-new-${createdAanwezigheden.length}`, true);
                 createdAanwezigheden.push(created);
                 aanwezigheden.push(created);
                 return created;
-              },
-            };
+              };
+            }
+            return handle;
           }
           if (libName === "Lidmaatschappen") {
-            return {
-              entries: () => toJavaArray(lidmaatschappen),
-              create: (fields) => {
-                const created = makeMutableEntry(fields, `m-new-${createdLidmaatschappen.length}`);
+            const handle = { entries: () => toJavaArray(lidmaatschappen) };
+            if (!readOnlyLibs.includes(libName)) {
+              handle.create = (fields) => {
+                const created = makeMutableEntry(fields, `m-new-${createdLidmaatschappen.length}`, true);
                 createdLidmaatschappen.push(created);
                 lidmaatschappen.push(created);
                 return created;
-              },
-            };
+              };
+            }
+            return handle;
           }
           if (libName === "Uitleningen") {
             return { entries: () => toJavaArray(uitleningen) };
@@ -1349,7 +1440,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
           throw new Error(`Unexpected libByName('${libName}')`);
         };
         // iOS-strict dialog() exposing only title, text, positiveButton, show (no negativeButton/view/ui)
-        ctx.dialog = () => {
+        ctx.dialog = function () {
           const state = { title: "", text: "", buttonLabel: "", callback: null, shown: false };
           const api = {
             title(t) {
@@ -1367,7 +1458,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
             },
             show() {
               state.shown = true;
-              dialogs.push(state);
+              dialogs.push({ ...state });
               if (typeof state.callback === "function") {
                 state.callback();
               }
@@ -1376,6 +1467,8 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
           return api;
         };
 
+        // Load Shared Script first, then invoke the 1-line Action (matching Memento runtime)
+        vm.runInContext(sharedScript, ctx, { filename: "<wizard-shared>" });
         vm.runInContext(actionScript, ctx, { filename: "<wizard-action>" });
         return { createdAanwezigheden, createdLidmaatschappen, dialogs };
       }
@@ -1399,7 +1492,7 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
       const firstRun = runAction({
         lidEntry: jan,
         args: {
-          Datum: CLUBAVOND,
+          Datum: javaDate(CLUBAVOND),
           Hoedanigheid: javaString("Nieuw jaarlid - familie"),
           "Alle uitleningen terug": javaBoolean(true),
         },
@@ -1408,32 +1501,71 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
         uitleningen: [openLoan],
       });
 
-      // Loan returned with In set BEFORE Teruggebracht = "Ja"
+      const expectedClubavondMs = new Date(2026, 3, 17, 12, 0, 0).getTime();
+      const expectedRenewalStartMs = new Date(2026, 11, 1, 12, 0, 0).getTime();
+
+      // Loan returned with In set BEFORE Teruggebracht = "Ja" using Memento-safe epoch ms
       expect(openLoan._meta.setOrder).toEqual(["In", "Teruggebracht"]);
-      expect(openLoan.field("In")).toEqual(new Date(2026, 3, 17));
+      expect(openLoan.field("In")).toBe(expectedClubavondMs);
       expect(openLoan.field("Teruggebracht")).toBe("Ja");
 
-      // Consecutive Familie membership created and linked to both family members
+      // Consecutive Familie membership created with full persisted payload and linked to both family members
       expect(firstRun.createdLidmaatschappen).toHaveLength(1);
-      expect(firstRun.createdLidmaatschappen[0].field("Start")).toEqual(new Date(2026, 11, 1));
-      expect(firstRun.createdLidmaatschappen[0].field("Lidgeld")).toBe(18);
-      expect(firstRun.createdLidmaatschappen[0]._meta.links["Lid/Leden"]).toEqual([jan, an]);
+      expect(firstRun.createdLidmaatschappen[0]._meta.store).toEqual({
+        Start: expectedRenewalStartMs,
+        Lidgeld: 18,
+        "Lid/Leden": [jan, an],
+      });
 
-      // Aanwezigheid created, linked to Lid, and shown via positiveButton
+      // Aanwezigheid created with full 8-field payload (epoch ms Datum), linked to Lid, and shown via positiveButton
       expect(firstRun.createdAanwezigheden).toHaveLength(1);
-      expect(firstRun.createdAanwezigheden[0].field("Totaal")).toBe(20);
-      expect(firstRun.createdAanwezigheden[0]._meta.links.Lid).toEqual([jan]);
+      expect(firstRun.createdAanwezigheden[0]._meta.store).toEqual({
+        Datum: expectedClubavondMs,
+        Beschrijving: "",
+        Hoedanigheid: "Nieuw jaarlid - familie",
+        Bijdrage: 18,
+        Uitleningen: 2,
+        Totaal: 20,
+        Betaling: expectedQr({
+          amount: "EUR20",
+          message: "Forum Mortsel Jaarlid familie en Uitleningen Jan Peeters",
+        }),
+        "Uitgeleende spellen": [
+          "Volgens Uitleningen te betalen: EUR 2,00",
+          "Overzicht uitleningen:",
+          "1) Catan, teruggebracht na 2 maand(en)",
+        ].join("\n"),
+        Lid: [jan],
+      });
       expect(firstRun.createdAanwezigheden[0]._meta.getShown()).toBe(1);
       expect(firstRun.dialogs).toHaveLength(1);
       expect(firstRun.dialogs[0].title).toBe("Check-in: Jan Peeters");
+      expect(firstRun.dialogs[0].buttonLabel).toBe("OK");
       expect(firstRun.dialogs[0].shown).toBe(true);
+      expect(firstRun.dialogs[0].text).toBe(
+        [
+          "Datum: 17/04/2026",
+          "Hoedanigheid: Nieuw jaarlid - familie",
+          "Handmatig gekozen (jaarlidmaatschap geldig t.e.m. november 2026)",
+          "",
+          "Verlenging lidmaatschap (Familie): EUR 18,00",
+          "Geldig: 01/12/2026 t.e.m. 26/11/2027",
+          "Uitleningen (1 teruggebracht): EUR 2,00",
+          "Totaal te betalen: EUR 20,00",
+          "",
+          "Overzicht spellen:",
+          "1) Catan, teruggebracht na 2 maand(en)",
+          "",
+          "SEPA QR staat klaar op de nieuwe Aanwezigheid (open in Aanwezigheden op iOS).",
+        ].join("\n")
+      );
 
       // Re-running on same date skips duplicate and opens existing Aanwezigheid
       const duplicateRun = runAction({
         lidEntry: jan,
         args: {
           Datum: CLUBAVOND,
-          Hoedanigheid: javaString("Automatisch"),
+          Hoedanigheid: javaString("Geen wijziging"),
           "Alle uitleningen terug": javaBoolean(false),
         },
         aanwezigheden: existingAanwezigheden,
@@ -1443,9 +1575,40 @@ describe("functions/forummortsel/aanwezigheden.js", () => {
 
       expect(duplicateRun.createdAanwezigheden).toHaveLength(0);
       expect(duplicateRun.createdLidmaatschappen).toHaveLength(0);
+      expect(duplicateRun.dialogs).toHaveLength(1);
       expect(duplicateRun.dialogs[0].title).toBe("Check-in overgeslagen");
+      expect(duplicateRun.dialogs[0].buttonLabel).toBe("OK");
       expect(duplicateRun.dialogs[0].text).toBe("Jan Peeters is al ingecheckt op 17/04/2026.");
       expect(firstRun.createdAanwezigheden[0]._meta.getShown()).toBe(2);
+
+      // Missing Lid shows skip dialog without throwing (existingEntry is null)
+      const invalidLidRun = runAction({
+        lidEntry: null,
+        args: { Datum: CLUBAVOND, Hoedanigheid: "Geen wijziging", "Alle uitleningen terug": false },
+      });
+
+      expect(invalidLidRun.createdAanwezigheden).toHaveLength(0);
+      expect(invalidLidRun.createdLidmaatschappen).toHaveLength(0);
+      expect(invalidLidRun.dialogs).toHaveLength(1);
+      expect(invalidLidRun.dialogs[0].title).toBe("Check-in overgeslagen");
+      expect(invalidLidRun.dialogs[0].text).toBe("Geen lid geselecteerd.");
+
+      // Missing or read-only write-required Library Access permissions surface a clear dialog instead of crashing
+      const missingPermRun = runAction({
+        lidEntry: jan,
+        args: { Datum: CLUBAVOND, Hoedanigheid: "Geen wijziging", "Alle uitleningen terug": false },
+        deniedLibs: ["Aanwezigheden", "Uitleningen"],
+        readOnlyLibs: ["Lidmaatschappen"],
+      });
+
+      expect(missingPermRun.createdAanwezigheden).toHaveLength(0);
+      expect(missingPermRun.createdLidmaatschappen).toHaveLength(0);
+      expect(missingPermRun.dialogs).toHaveLength(1);
+      expect(missingPermRun.dialogs[0].title).toBe("Check-in mislukt");
+      expect(missingPermRun.dialogs[0].buttonLabel).toBe("OK");
+      expect(missingPermRun.dialogs[0].text).toBe(
+        "Geen toegang tot library: Aanwezigheden, Lidmaatschappen, Uitleningen. Controleer Permissions -> Library Access op dit toestel."
+      );
     });
   });
 });

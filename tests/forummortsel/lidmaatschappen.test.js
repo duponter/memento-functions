@@ -302,6 +302,70 @@ describe("functions/forummortsel/lidmaatschappen.js", () => {
     });
   });
 
+  describe("findLatestExpiredForLid", () => {
+    const jan = makeLid("Jan", "Peeters", "lid-1");
+    const an = makeLid("An", "Peeters", "lid-2");
+    const pieter = makeLid("Pieter", "Janssens", "lid-3");
+
+    // Ends Fri Nov 29 2024
+    const expired2024 = makeLidmaatschap({
+      leden: [jan],
+      start: new Date(2023, 11, 15),
+      id: "m-2024",
+    });
+    // Ends Fri Nov 28 2025
+    const expired2025 = makeLidmaatschap({
+      leden: [jan, an],
+      start: new Date(2024, 11, 13),
+      id: "m-2025",
+    });
+    // Ends Fri Nov 27 2026 (still active on Apr 17 2026)
+    const active2026 = makeLidmaatschap({
+      leden: [jan],
+      start: new Date(2025, 11, 19),
+      id: "m-2026",
+    });
+    const pieterExpired = makeLidmaatschap({
+      leden: [pieter],
+      start: new Date(2024, 11, 13),
+      id: "m-pieter",
+    });
+    const missingStart = makeLidmaatschap({ leden: [jan], start: null, id: "m-null" });
+
+    test("returns the most recently expired membership strictly before targetDate regardless of order", () => {
+      const target = new Date(2026, 3, 17);
+      expect(
+        Lidmaatschappen.findLatestExpiredForLid(
+          [null, missingStart, expired2024, expired2025, active2026, pieterExpired],
+          jan,
+          target
+        )
+      ).toBe(expired2025);
+      expect(
+        Lidmaatschappen.findLatestExpiredForLid([expired2025, expired2024], jan, target)
+      ).toBe(expired2025);
+      // Day of expiration itself is still active, not expired
+      expect(Lidmaatschappen.findLatestExpiredForLid([expired2025], an, new Date(2025, 10, 28))).toBeNull();
+      // Day after expiration is expired
+      expect(Lidmaatschappen.findLatestExpiredForLid([expired2025], an, new Date(2025, 10, 29))).toBe(expired2025);
+    });
+
+    test("supports Rhino Java Entry[] wrappers and handles invalid inputs", () => {
+      const rhinoExpired = makeLidmaatschap({
+        leden: [jan, an],
+        start: new Date(2024, 11, 13),
+        rhino: true,
+      });
+      expect(
+        Lidmaatschappen.findLatestExpiredForLid(toJavaArray([rhinoExpired]), an, new Date(2026, 3, 17))
+      ).toBe(rhinoExpired);
+      expect(Lidmaatschappen.findLatestExpiredForLid(null, jan, new Date(2026, 3, 17))).toBeNull();
+      expect(Lidmaatschappen.findLatestExpiredForLid([expired2025], null, new Date(2026, 3, 17))).toBeNull();
+      expect(Lidmaatschappen.findLatestExpiredForLid([expired2025], jan, null)).toBeNull();
+      expect(Lidmaatschappen.findLatestExpiredForLid([expired2025], jan, "not-a-date")).toBeNull();
+    });
+  });
+
   describe("buildRenewalPayload", () => {
     const jan = makeLid("Jan", "Peeters", "lid-1");
     const an = makeLid("An", "Peeters", "lid-2");

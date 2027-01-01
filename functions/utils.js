@@ -232,6 +232,23 @@ var Utils = (function () {
   }
 
   /**
+   * Converts a date value to an epoch-millisecond timestamp at local noon (12:00:00),
+   * safe for Memento Date fields in lib.create() / entry.set() across timezones; returns null when invalid.
+   *
+   * Execute script in real time: No
+   * @example Utils.toMementoDateMs(field("Datum"));
+   * @param {Date|string|number|null} value
+   * @returns {number|null}
+   */
+  function toMementoDateMs(value) {
+    var d = toDate(value);
+    if (!d) {
+      return null;
+    }
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0).getTime();
+  }
+
+  /**
    * Returns a comparable integer YYYYMMDD key for a Date's local calendar day, or null when invalid.
    *
    * Execute script in real time: No
@@ -307,6 +324,43 @@ var Utils = (function () {
     return false;
   }
 
+  /**
+   * Validates required Memento library handles (e.g. from libByName) and returns the names
+   * of any missing or inaccessible libraries.
+   *
+   * Execute script in real time: No
+   * @example Utils.findMissingLibraries([{ name: "Items", lib: libByName("Items"), write: true }]);
+   * @param {Array<{ name: string, lib: object|null, write?: boolean }>|null} requirements
+   * @returns {Array<string>}
+   */
+  function findMissingLibraries(requirements) {
+    if (!isArrayLike(requirements)) {
+      return [];
+    }
+    var missing = [];
+    for (var i = 0; i < requirements.length; i++) {
+      var req = requirements[i];
+      if (!req || typeof req !== "object") {
+        continue;
+      }
+      var name = cleanLine(req.name);
+      if (!name) {
+        continue;
+      }
+      var libObj = req.lib;
+      var needsWrite = toBoolean(req.write);
+      var valid =
+        libObj &&
+        typeof libObj === "object" &&
+        typeof libObj.entries === "function" &&
+        (!needsWrite || typeof libObj.create === "function");
+      if (!valid) {
+        missing.push(name);
+      }
+    }
+    return missing;
+  }
+
   return {
     isArrayLike: isArrayLike,
     safeField: safeField,
@@ -321,6 +375,8 @@ var Utils = (function () {
     roundCurrency: roundCurrency,
     toAmount: toAmount,
     toDate: toDate,
-    dayKey: dayKey
+    toMementoDateMs: toMementoDateMs,
+    dayKey: dayKey,
+    findMissingLibraries: findMissingLibraries
   };
 })();
