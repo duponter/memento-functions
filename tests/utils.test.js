@@ -328,4 +328,123 @@ describe("functions/utils.js", () => {
       expect(Utils.containsEntry(list, target)).toBe(false);
     });
   });
+
+  describe("toMementoDateMs", () => {
+    const expectedNoon = new Date(2026, 3, 17, 12, 0, 0).getTime();
+
+    test.each([
+      ["Date at local midnight", new Date(2026, 3, 17, 0, 0, 0)],
+      ["Date at late evening", new Date(2026, 3, 17, 23, 59, 59)],
+      ["Rhino java.util.Date wrapper", javaDate(new Date(2026, 3, 17, 20, 0))],
+      ["ISO date string", "2026-04-17"],
+      ["epoch ms timestamp", new Date(2026, 3, 17, 8, 30).getTime()],
+    ])("normalizes %s to local noon epoch ms", (_name, input) => {
+      expect(Utils.toMementoDateMs(input)).toBe(expectedNoon);
+    });
+
+    test.each([
+      ["null", null],
+      ["undefined", undefined],
+      ["invalid string", "not-a-date"],
+      ["invalid Date", new Date(Number.NaN)],
+    ])("returns null for %s", (_name, input) => {
+      expect(Utils.toMementoDateMs(input)).toBeNull();
+    });
+  });
+
+  describe("showDialog", () => {
+    function makeDialogFactory() {
+      const shown = [];
+      const factory = function () {
+        const state = { title: null, text: null, buttonLabel: null, callback: null, shown: false };
+        const api = {
+          title(t) {
+            state.title = t;
+            return api;
+          },
+          text(t) {
+            state.text = t;
+            return api;
+          },
+          positiveButton(label, cb) {
+            state.buttonLabel = label;
+            state.callback = cb;
+            return api;
+          },
+          show() {
+            state.shown = true;
+            shown.push(state);
+          },
+        };
+        return api;
+      };
+      return { factory, shown };
+    }
+
+    test("shows an iOS-safe single-button dialog with default 'OK' label and invokes callback", () => {
+      const { factory, shown } = makeDialogFactory();
+      let clicked = 0;
+
+      expect(Utils.showDialog(factory, "Titel", "Bericht", () => { clicked += 1; })).toBe(true);
+      expect(shown).toHaveLength(1);
+      expect(shown[0].title).toBe("Titel");
+      expect(shown[0].text).toBe("Bericht");
+      expect(shown[0].buttonLabel).toBe("OK");
+      expect(shown[0].shown).toBe(true);
+      shown[0].callback();
+      expect(clicked).toBe(1);
+    });
+
+    test("supports custom buttonLabel, nullish title/text, and missing callback", () => {
+      const { factory, shown } = makeDialogFactory();
+
+      expect(Utils.showDialog(factory, null, undefined, null, javaString(" Sluiten "))).toBe(true);
+      expect(shown[0].title).toBe("");
+      expect(shown[0].text).toBe("");
+      expect(shown[0].buttonLabel).toBe("Sluiten");
+      expect(() => shown[0].callback()).not.toThrow();
+    });
+
+    test("returns false without throwing when dialog factory is missing or not a function", () => {
+      expect(Utils.showDialog(null, "Title", "Text")).toBe(false);
+      expect(Utils.showDialog(undefined, "Title", "Text")).toBe(false);
+      expect(Utils.showDialog({}, "Title", "Text")).toBe(false);
+    });
+  });
+
+  describe("findMissingLibraries", () => {
+    const readOnlyLib = { entries: () => [] };
+    const readWriteLib = { entries: () => [], create: () => ({}) };
+
+    test("returns empty array when all required libraries meet read/write capabilities", () => {
+      expect(
+        Utils.findMissingLibraries([
+          { name: "Aanwezigheden", lib: readWriteLib, write: true },
+          { name: "Uitleningen", lib: readOnlyLib, write: false },
+          { name: "Collectie", lib: readOnlyLib },
+        ])
+      ).toEqual([]);
+    });
+
+    test("reports missing, null, read-only-when-write-required, and malformed library handles", () => {
+      expect(
+        Utils.findMissingLibraries([
+          { name: "Aanwezigheden", lib: null, write: true },
+          { name: "Lidmaatschappen", lib: readOnlyLib, write: javaBoolean(true) },
+          { name: "Uitleningen", lib: {} },
+          { name: javaString("Collectie"), lib: readWriteLib, write: false },
+        ])
+      ).toEqual(["Aanwezigheden", "Lidmaatschappen", "Uitleningen"]);
+    });
+
+    test("handles null, non-array, Rhino array-like, and malformed requirement entries defensively", () => {
+      expect(Utils.findMissingLibraries(null)).toEqual([]);
+      expect(Utils.findMissingLibraries("invalid")).toEqual([]);
+      expect(
+        Utils.findMissingLibraries(
+          toJavaArray([null, {}, { name: "   ", lib: null }, { name: "Items", lib: null }])
+        )
+      ).toEqual(["Items"]);
+    });
+  });
 });

@@ -22,48 +22,6 @@ var Aanwezigheden = (function () {
     return n < 10 ? "0" + n : String(n);
   }
 
-  function toMementoDateMs(date) {
-    var d = Utils.toDate(date);
-    if (!d) {
-      return null;
-    }
-    return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0).getTime();
-  }
-
-  function showDialog(createDialog, title, text, onOk) {
-    if (typeof createDialog !== "function") {
-      return;
-    }
-    createDialog()
-      .title(title)
-      .text(text)
-      .positiveButton("OK", onOk || function () {})
-      .show();
-  }
-
-  function findMissingLibraries(ctx) {
-    var checks = [
-      ["Aanwezigheden", ctx.aanwezighedenLib, true],
-      ["Lidmaatschappen", ctx.lidmaatschappenLib, true],
-      ["Uitleningen", ctx.uitleningenLib, false]
-    ];
-    var missing = [];
-    for (var i = 0; i < checks.length; i++) {
-      var name = checks[i][0];
-      var libObj = checks[i][1];
-      var needsCreate = checks[i][2];
-      var valid =
-        libObj &&
-        typeof libObj === "object" &&
-        typeof libObj.entries === "function" &&
-        (!needsCreate || typeof libObj.create === "function");
-      if (!valid) {
-        missing.push(name);
-      }
-    }
-    return missing;
-  }
-
   function formatDateDMY(date) {
     return pad2(date.getDate()) + "/" + pad2(date.getMonth() + 1) + "/" + date.getFullYear();
   }
@@ -509,13 +467,17 @@ var Aanwezigheden = (function () {
    */
   function executeCheckIn(context) {
     var ctx = context && typeof context === "object" ? context : {};
-    var missingLibs = findMissingLibraries(ctx);
+    var missingLibs = Utils.findMissingLibraries([
+      { name: "Aanwezigheden", lib: ctx.aanwezighedenLib, write: true },
+      { name: "Lidmaatschappen", lib: ctx.lidmaatschappenLib, write: true },
+      { name: "Uitleningen", lib: ctx.uitleningenLib, write: false }
+    ]);
     if (missingLibs.length > 0) {
       var accessError =
         "Geen toegang tot library: " +
         missingLibs.join(", ") +
         ". Controleer Permissions -> Library Access op dit toestel.";
-      showDialog(ctx.dialog, "Check-in mislukt", accessError);
+      Utils.showDialog(ctx.dialog, "Check-in mislukt", accessError);
       return {
         ok: false,
         error: accessError,
@@ -543,7 +505,7 @@ var Aanwezigheden = (function () {
           plan.existingEntry.show();
         }
       };
-      showDialog(ctx.dialog, "Check-in overgeslagen", plan.error, onSkipOk);
+      Utils.showDialog(ctx.dialog, "Check-in overgeslagen", plan.error, onSkipOk);
       return {
         ok: false,
         error: plan.error,
@@ -553,7 +515,7 @@ var Aanwezigheden = (function () {
       };
     }
 
-    var datumMs = toMementoDateMs(plan.datum);
+    var datumMs = Utils.toMementoDateMs(plan.datum);
     for (var i = 0; i < plan.uitleningenToReturn.length; i++) {
       plan.uitleningenToReturn[i].set("In", datumMs);
       plan.uitleningenToReturn[i].set("Teruggebracht", "Ja");
@@ -562,7 +524,7 @@ var Aanwezigheden = (function () {
     var createdLidmaatschap = null;
     if (plan.lidmaatschap) {
       createdLidmaatschap = ctx.lidmaatschappenLib.create({
-        "Start": toMementoDateMs(plan.lidmaatschap.start),
+        "Start": Utils.toMementoDateMs(plan.lidmaatschap.start),
         "Lidgeld": plan.lidmaatschap.lidgeld
       });
       for (var j = 0; j < plan.lidmaatschap.leden.length; j++) {
@@ -571,7 +533,7 @@ var Aanwezigheden = (function () {
     }
 
     var createdAanwezigheid = ctx.aanwezighedenLib.create({
-      "Datum": toMementoDateMs(plan.aanwezigheid.datum),
+      "Datum": Utils.toMementoDateMs(plan.aanwezigheid.datum),
       "Beschrijving": plan.aanwezigheid.beschrijving,
       "Hoedanigheid": plan.aanwezigheid.hoedanigheid,
       "Bijdrage": plan.aanwezigheid.bijdrage,
@@ -587,7 +549,7 @@ var Aanwezigheden = (function () {
         createdAanwezigheid.show();
       }
     };
-    showDialog(ctx.dialog, plan.summaryTitle, plan.summaryText, onDoneOk);
+    Utils.showDialog(ctx.dialog, plan.summaryTitle, plan.summaryText, onDoneOk);
 
     return {
       ok: true,
